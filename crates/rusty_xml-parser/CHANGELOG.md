@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.1](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-parser-v0.11.0...rusty_xml-parser-v0.11.1) - 2026-11-28
+
+### Fixed
+
+- `xml_read_memory`'s `encoding` argument and `XML_PARSE_IGNORE_ENC` now decide over the document's declaration, as in libxml2. UTF-8 text declared ISO-8859-1 used to come out double-encoded (é as Ã©). The document reports the encoding used: the override's name, or none under `XML_PARSE_IGNORE_ENC` with nothing detected. The same applies to SAX, `XmlSaxParser`, the reader and push, streamed or whole ([#84](https://github.com/Remade-With-Rust/rusty_xml/issues/84), [#96](https://github.com/Remade-With-Rust/rusty_xml/pull/96)).
+
 ## [0.11.0](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-parser-v0.10.6...rusty_xml-parser-v0.11.0) - 2026-11-28
 
 ### Breaking changes

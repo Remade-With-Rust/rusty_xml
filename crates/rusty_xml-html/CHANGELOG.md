@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.1](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-html-v0.11.0...rusty_xml-html-v0.11.1) - 2026-11-28
+
+### Fixed
+
+- An XML declaration's `encoding` is no longer used to decode an HTML page; libxml2 reads a leading `<?xm` as UTF-8 ([#84](https://github.com/Remade-With-Rust/rusty_xml/issues/84), [#96](https://github.com/Remade-With-Rust/rusty_xml/pull/96)).
+
+### Added
+
+- `HTML_PARSE_IGNORE_ENC`: ignore a `<meta>` charset, as libxml2's flag (the same bit as `XML_PARSE_IGNORE_ENC`) does. The first non-ASCII byte still decides ([#84](https://github.com/Remade-With-Rust/rusty_xml/issues/84), [#96](https://github.com/Remade-With-Rust/rusty_xml/pull/96)).
+
 ## 0.11.0 - 2026-11-28
 
 ### Added

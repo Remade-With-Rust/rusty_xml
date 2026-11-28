@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-valid-v0.10.6...rusty_xml-valid-v0.11.0) - 2026-11-28
+
+### Breaking changes
+
+- `xml_validate_document_with`, `xml_validate_dtd_with`, `xml_relaxng_validate_doc_with`, `xml_schematron_validate_doc_with`, `xml_schema_validate_doc_with` and `xml_c14n_doc_dump_memory_with` take `&ParseSettings`. They replace the `*_interruptible` forms, with the same results and `ValidError`. Pass `&ParseSettings::new().with_interrupt(i)` ([#92](https://github.com/Remade-With-Rust/rusty_xml/issues/92), [#93](https://github.com/Remade-With-Rust/rusty_xml/pull/93)).
+
 ## [0.10.5](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-valid-v0.10.4...rusty_xml-valid-v0.10.5) - 2026-11-20
 
 ### Fixed

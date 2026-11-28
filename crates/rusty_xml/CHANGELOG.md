@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-v0.10.6...rusty_xml-v0.11.0) - 2026-11-28
+
+### Breaking changes
+
+One settings type on every long call, the HTML parser in its own crate, and a push depth setting ([#92](https://github.com/Remade-With-Rust/rusty_xml/issues/92), [#93](https://github.com/Remade-With-Rust/rusty_xml/pull/93)). Users of the `rusty_xml` facade change only the calls below. Nothing moves path.
+
+| 0.10 | 0.11 |
+|---|---|
+| `html_read_memory_interruptible(.., i)`, `xml_read_memory_interruptible(.., i)`, `xml_sax_parse_memory_interruptible(.., i)` | `html_read_memory_with`, `xml_read_memory_with`, `xml_sax_parse_memory_with` with `&ParseSettings::new().with_interrupt(i)` |
+| `xml_validate_document_interruptible`, `xml_validate_dtd_interruptible` | `xml_validate_document_with`, `xml_validate_dtd_with` |
+| `xml_relaxng_validate_doc_interruptible`, `xml_schematron_validate_doc_interruptible`, `xml_schema_validate_doc_interruptible` | `xml_relaxng_validate_doc_with`, `xml_schematron_validate_doc_with`, `xml_schema_validate_doc_with` |
+| `xml_c14n_doc_dump_memory_interruptible` | `xml_c14n_doc_dump_memory_with` |
+| `xml_save_doc_interruptible` | `xml_save_doc_with` |
+| `xml_xpath_eval_interruptible` | `xml_xpath_eval_with` |
+| `XmlParseSettings`, `HtmlParseSettings` | `ParseSettings` (same builders) |
+| `xml_read_memory_with`, `xml_ctxt_read_memory_with`, `xml_sax_parse_memory_with`, `html_read_memory_with` | same names; the settings parameter is `&ParseSettings` |
+| HTML items from `rusty_xml_parser` (`html_read_memory`, `html_read_memory_with`, `html_read_doc`, `html_read_file`, `HTML_PARSE_NOIMPLIED`, `HTML_PARSE_NONET`, `HTML_MAX_DEPTH_DEFAULT`, `HTML_MAX_DEPTH_HUGE`, `decode_html_text`, `html_entity`) | from `rusty_xml_html`, or from `rusty_xml` as before |
+
+- Each `*_with` function returns what the `_interruptible` form it replaces returned: `ValidError`, `XPathError`, `Interrupted`.
+- Without an interrupt, it returns the plain call's result as a typed value.
+- `xml_parse_chunk_interruptible` stays: a push context holds no interrupt.
+
+### Added
+
+- `xml_ctxt_set_max_depth`: the nesting cap for a push context, with the one-shot rule (0 for the default, a positive cap, -1 for none) ([#92](https://github.com/Remade-With-Rust/rusty_xml/issues/92), [#93](https://github.com/Remade-With-Rust/rusty_xml/pull/93)).
+- `rusty_xml-core` and `rusty_xml-html`, split from `rusty_xml-parser`. The facade re-exports both parsers.
+
+### Other
+
+- Crate README copy matches the root again.
+
 ## [0.10.6](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-v0.10.5...rusty_xml-v0.10.6) - 2026-11-23
 
 ### Other

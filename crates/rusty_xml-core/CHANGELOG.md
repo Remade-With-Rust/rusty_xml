@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- *(parser,html)* the encoding argument and XML_PARSE_IGNORE_ENC decide over the declaration ([#84](https://github.com/Remade-With-Rust/rusty_xml/pull/84))
+- `decode_input` no longer lets a document's declaration overrule the caller's encoding: a UTF-8 hint used to let a declared ISO-8859-1 re-decode text that was already UTF-8 ([#84](https://github.com/Remade-With-Rust/rusty_xml/issues/84), [#96](https://github.com/Remade-With-Rust/rusty_xml/pull/96)).
 
 ## 0.11.0 - 2026-11-28
 

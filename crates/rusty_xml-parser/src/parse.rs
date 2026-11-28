@@ -517,6 +517,10 @@ pub struct XmlPushParserCtxt {
     max_ampl: u32,
     /// The nesting cap, see [`xml_ctxt_set_max_depth`].
     max_depth: i32,
+    /// How a streamed document's decoder was chosen, and its name, kept from
+    /// when the stream started: the bytes that decided it are gone by the
+    /// end (#84).
+    stream_enc: (EncFrom, Option<&'static str>),
     /// Buffer length at the last attempt to parse the prolog.
     prolog_tried: usize,
     /// [`xml_ctxt_set_expected_length`], until the arena is reserved from it.
@@ -564,6 +568,7 @@ pub fn xml_create_push_parser_ctxt(
         recovered: None,
         max_ampl: XML_MAX_AMPLIFICATION_DEFAULT,
         max_depth: 0,
+        stream_enc: (EncFrom::Declaration, None),
         prolog_tried: 0,
         length_hint: None,
     }
@@ -749,8 +754,12 @@ fn parse_chunk(
         ctxt.prolog_tried = ctxt.buf.len();
         // Conversion is stateful and the streaming path hands raw bytes to the
         // parser, so anything that is not already plain UTF-8 is buffered.
-        match rusty_xml_core::xml_convert_to_utf8_cow(&ctxt.buf, ctxt.encoding.as_deref()) {
-            Ok((std::borrow::Cow::Borrowed(b), _)) if b.len() == ctxt.buf.len() => {}
+        let from = EncFrom::of(&ctxt.buf, ctxt.encoding.as_deref(), ctxt.options);
+        let encoding = ctxt.encoding.as_deref();
+        match rusty_xml_core::decode_input(&ctxt.buf, encoding, from.sniffs_declaration(ctxt.options), None) {
+            Ok((std::borrow::Cow::Borrowed(b), used)) if b.len() == ctxt.buf.len() => {
+                ctxt.stream_enc = (from, used);
+            }
             _ => {
                 ctxt.no_stream = true;
             }
@@ -857,6 +866,8 @@ fn parse_chunk(
         return push_fail(ctxt, e, None, true);
     }
     normalize_tokenized_attrs(&mut doc);
+    let mut null = rusty_xml_sax::NullSax;
+    settle_encoding(&mut doc, ctxt.stream_enc, &mut null);
     // As the one-shot parse does: the push result kept whatever capacity
     // its doubling reached, up to 2.5x its nodes (#70).
     rusty_xml_core::arena::finish(&mut doc);
@@ -3759,14 +3770,99 @@ fn parse_doc_pooled(
     }
     // The shared byte entry (#71); a transcoding pass polls the interrupt in
     // blocks (#70).
-    let (converted, enc_name) =
-        rusty_xml_core::decode_input(buffer, encoding, true, cfg.settings.interrupt)?;
-    parse_utf8(&converted, enc_name.as_deref(), options, sax, cfg, pools)
+    let from = EncFrom::of(buffer, encoding, options);
+    let (converted, enc_name) = rusty_xml_core::decode_input(
+        buffer,
+        encoding,
+        from.sniffs_declaration(options),
+        cfg.settings.interrupt,
+    )?;
+    parse_utf8(&converted, (from, enc_name), options, sax, cfg, pools)
+}
+
+/// How a document's decoder was chosen, which decides the encoding it reports
+/// (libxml2's `xmlGetActualEncoding`, #84).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EncFrom {
+    /// The caller's `encoding` argument named one we decode.
+    Override,
+    /// A BOM, or UTF-16 or UCS-4 initial bytes.
+    Detected,
+    /// `XML_PARSE_IGNORE_ENC`, nothing detected: UTF-8.
+    Ignored,
+    /// The declaration's `encoding`, or UTF-8 without one.
+    Declaration,
+}
+
+impl EncFrom {
+    fn of(buffer: &[u8], encoding: Option<&str>, options: i32) -> EncFrom {
+        if rusty_xml_core::encoding_override(encoding).is_some() {
+            EncFrom::Override
+        } else if rusty_xml_core::xml_detect_char_encoding(buffer)
+            != rusty_xml_core::XmlCharEncoding::None
+            && !buffer.starts_with(b"<?xm")
+        {
+            EncFrom::Detected
+        } else if (options & XML_PARSE_IGNORE_ENC) != 0 {
+            EncFrom::Ignored
+        } else {
+            EncFrom::Declaration
+        }
+    }
+
+    /// Whether the declaration's `encoding` may choose the decoder: never
+    /// after an override or under `XML_PARSE_IGNORE_ENC`.
+    fn sniffs_declaration(self, options: i32) -> bool {
+        match self {
+            EncFrom::Declaration => true,
+            EncFrom::Detected => (options & XML_PARSE_IGNORE_ENC) == 0,
+            EncFrom::Override | EncFrom::Ignored => false,
+        }
+    }
+}
+
+/// The encoding a finished document reports, given how its decoder was
+/// chosen and that decoder's name. One rule for the one-shot and the
+/// streaming push parse (#84).
+fn settle_encoding(
+    doc: &mut XmlDoc,
+    (from, used): (EncFrom, Option<&str>),
+    sax: &mut dyn SaxHandler,
+) {
+    match from {
+        // The decoder's name, "UTF-8" for a UTF-8 override, whatever the
+        // declaration said.
+        EncFrom::Override => doc.encoding = used.map(str::to_string),
+        // libxml2 reports none: the declaration was not used.
+        EncFrom::Ignored => doc.encoding = None,
+        EncFrom::Detected | EncFrom::Declaration => match (&doc.encoding, used) {
+            (None, Some(n)) => {
+                if !n.eq_ignore_ascii_case("UTF-8") && !n.eq_ignore_ascii_case("US-ASCII") {
+                    doc.encoding = Some(n.to_string());
+                }
+            }
+            (Some(declared), Some(detected)) => {
+                // A byte-order mark is evidence and a declaration is a
+                // claim; when they disagree the document is broken, and we
+                // were saying nothing at all. C reports it and carries on,
+                // so we report it and carry on -- a UTF-16 file declaring
+                // utf-8 is exactly the kind of thing that bites the next
+                // program along.
+                if !encodings_agree(declared, detected) {
+                    let msg =
+                        format!("Encoding '{declared}' doesn't match auto-detected '{detected}'");
+                    sax.error(&msg);
+                    doc.warnings.push(msg);
+                }
+            }
+            _ => {}
+        },
+    }
 }
 
 fn parse_utf8(
     buffer: &[u8],
-    enc_name: Option<&str>,
+    enc: (EncFrom, Option<&str>),
     options: i32,
     sax: &mut dyn SaxHandler,
     cfg: ParseCfg<'_>,
@@ -3833,29 +3929,7 @@ fn parse_utf8(
         Ok(()) => {
             apply_dtd_defaults(&mut p.doc, buffer.len(), options, p.interrupt.as_mut())?;
             normalize_tokenized_attrs(&mut p.doc);
-            match (&p.doc.encoding, enc_name) {
-                (None, Some(n)) => {
-                    if !n.eq_ignore_ascii_case("UTF-8") && !n.eq_ignore_ascii_case("US-ASCII") {
-                        p.doc.encoding = Some(n.to_string());
-                    }
-                }
-                (Some(declared), Some(detected)) => {
-                    // A byte-order mark is evidence and a declaration is a
-                    // claim; when they disagree the document is broken, and we
-                    // were saying nothing at all. C reports it and carries on,
-                    // so we report it and carry on -- a UTF-16 file declaring
-                    // utf-8 is exactly the kind of thing that bites the next
-                    // program along.
-                    if !encodings_agree(declared, detected) {
-                        let msg = format!(
-                            "Encoding '{declared}' doesn't match auto-detected '{detected}'"
-                        );
-                        p.sax.error(&msg);
-                        p.doc.warnings.push(msg);
-                    }
-                }
-                _ => {}
-            }
+            settle_encoding(&mut p.doc, enc, p.sax);
             // The arena was reserved from the markup; give back what it overshot.
             rusty_xml_core::arena::finish(&mut p.doc);
             Ok(p.doc)

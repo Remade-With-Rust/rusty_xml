@@ -604,12 +604,23 @@ pub fn xml_convert_to_utf8_cow<'a>(
     decode_input(input, hint, true, None)
 }
 
+/// The encoding a caller's `encoding` argument names, when it is one this
+/// crate decodes. An unknown name is ignored, as libxml2 warns and carries on
+/// (#84).
+#[doc(hidden)]
+pub fn encoding_override(hint: Option<&str>) -> Option<XmlCharEncoding> {
+    hint.and_then(|h| xml_parse_char_encoding(h).into_option())
+}
+
 /// Bytes to UTF-8: the one entry every byte input goes through, documents,
 /// both parsers' declared encodings, external DTDs and XInclude text (#71).
-/// A BOM decides, then `hint` (the caller's `encoding` argument, or a text
-/// declaration's), then, when `sniff_decl`, an `encoding` pseudo-attribute
-/// in the first kilobyte. UTF-8 input is borrowed, not checked; conversion
-/// polls `interrupt` every [`CONVERT_BLOCK`] bytes.
+/// `hint` (the caller's `encoding` argument, or a text declaration's) decides
+/// when it names an encoding; otherwise a BOM or the initial bytes, and then,
+/// when `sniff_decl`, an `encoding` pseudo-attribute in the first kilobyte.
+/// A hint is never overruled by the declaration: a UTF-8 hint used to let a
+/// declared ISO-8859-1 re-decode text that was already UTF-8 (#84). UTF-8
+/// input is borrowed, not checked; conversion polls `interrupt` every
+/// [`CONVERT_BLOCK`] bytes.
 #[doc(hidden)]
 pub fn decode_input<'a>(
     input: &'a [u8],
@@ -625,10 +636,12 @@ pub fn decode_input<'a>(
             0,
         ));
     }
-    let mut enc = hint
-        .and_then(|h| xml_parse_char_encoding(h).into_option())
-        .unwrap_or_else(|| xml_detect_char_encoding(input));
-    if sniff_decl && (enc == XmlCharEncoding::None || enc == XmlCharEncoding::Utf8) {
+    let hinted = encoding_override(hint);
+    let mut enc = hinted.unwrap_or_else(|| xml_detect_char_encoding(input));
+    if hinted.is_none()
+        && sniff_decl
+        && (enc == XmlCharEncoding::None || enc == XmlCharEncoding::Utf8)
+    {
         if let Some(d) = sniff_encoding_decl(input) {
             if d != XmlCharEncoding::Utf8 && d != XmlCharEncoding::Ascii {
                 enc = d;

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.1](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-core-v0.11.0...rusty_xml-core-v0.11.1) - 2026-11-28
+
+### Fixed
+
+- *(parser,html)* the encoding argument and XML_PARSE_IGNORE_ENC decide over the declaration ([#84](https://github.com/Remade-With-Rust/rusty_xml/pull/84))
+
 ## 0.11.0 - 2026-11-28
 
 ### Added

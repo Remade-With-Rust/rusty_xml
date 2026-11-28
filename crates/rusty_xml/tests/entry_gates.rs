@@ -10,7 +10,7 @@
 //! reader, `xml_parse_dtd`, XInclude.
 
 use rusty_xml::{
-    default_parse_options, html_read_memory_with, xml_create_push_parser_ctxt, xml_parse_chunk,
+    default_parse_options, html_read_memory_with, xml_create_push_parser_ctxt, xml_ctxt_set_max_depth, xml_parse_chunk,
     xml_parse_chunk_interruptible, xml_parse_dtd, xml_parse_dtd_with, xml_read_memory,
     xml_read_memory_with, xml_reader_for_memory_with, xml_sax_parse_memory_with,
     xml_xinclude_process_with, ParseSettings, NullSax, XmlDoc, XmlError, XmlSaxParser,
@@ -118,9 +118,22 @@ fn gate_depth_cap() {
         assert!(entry(&nested(11), &capped).is_err(), "{name}: past a custom cap");
         assert!(entry(&nested(6_000), &uncapped).is_ok(), "{name}: no cap");
     }
-    // Push: the default cap (its context carries no depth setting).
+    // Push: the same three, the cap set on the context (#92).
     assert!(push(&nested(5_000), None).is_ok());
     assert!(push(&nested(5_001), None).is_err());
+    let push_capped = |n: usize, cap: i32| {
+        let mut ctxt = xml_create_push_parser_ctxt(&[], None, None, default_parse_options());
+        xml_ctxt_set_max_depth(&mut ctxt, cap);
+        let b = nested(n);
+        for ch in b.chunks(4096) {
+            xml_parse_chunk(&mut ctxt, ch, 0)?;
+        }
+        xml_parse_chunk(&mut ctxt, &[], 1)
+    };
+    assert!(push_capped(10, 10).is_ok(), "push: at a custom cap");
+    let e = push_capped(11, 10).unwrap_err();
+    assert!(e.message.contains("nesting"), "push: past a custom cap: {e}");
+    assert!(push_capped(6_000, -1).is_ok(), "push: no cap");
     // HTML: libxml2's 256 by default, a custom cap, and none.
     let html = |n: usize, s: &ParseSettings<'_>| {
         let d = format!("<html><body>{}x", "<div>".repeat(n));

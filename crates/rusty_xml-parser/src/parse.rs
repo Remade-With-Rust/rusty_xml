@@ -559,6 +559,8 @@ pub struct XmlPushParserCtxt {
     recovered: Option<XmlDoc>,
     /// libxml2's `maxAmpl`, see [`xml_ctxt_set_max_amplification`].
     max_ampl: u32,
+    /// The nesting cap, see [`xml_ctxt_set_max_depth`].
+    max_depth: i32,
     /// Buffer length at the last attempt to parse the prolog.
     prolog_tried: usize,
     /// [`xml_ctxt_set_expected_length`], until the arena is reserved from it.
@@ -605,6 +607,7 @@ pub fn xml_create_push_parser_ctxt(
         stopped: false,
         recovered: None,
         max_ampl: XML_MAX_AMPLIFICATION_DEFAULT,
+        max_depth: 0,
         prolog_tried: 0,
         length_hint: None,
     }
@@ -674,6 +677,14 @@ pub fn xml_ctxt_set_max_amplification(ctxt: &mut XmlPushParserCtxt, max_ampl: u3
     ctxt.max_ampl = max_ampl.max(1);
 }
 
+/// The nesting cap for a push context, as [`ParseSettings::max_depth`] sets
+/// it for the one-shot parse: `0` (the default) for 5,000, or 1,000,000 under
+/// `XML_PARSE_HUGE`; a positive value for that cap; `-1` for none. Set it
+/// before the first [`xml_parse_chunk`]; it applies from the next chunk (#92).
+pub fn xml_ctxt_set_max_depth(ctxt: &mut XmlPushParserCtxt, max_depth: i32) {
+    ctxt.max_depth = max_depth;
+}
+
 /// Tell a push context the length of the whole document in bytes, when the
 /// caller knows it (a file's size, a response's length). Call it before the
 /// first [`xml_parse_chunk`]. Not in libxml2; without it nothing changes.
@@ -726,7 +737,9 @@ fn parse_chunk(
 ) -> Result<Option<XmlDoc>, XmlError> {
     let cfg = ParseCfg {
         settings: {
-            let mut s = ParseSettings::new().with_max_amplification(ctxt.max_ampl);
+            let mut s = ParseSettings::new()
+                .with_max_amplification(ctxt.max_ampl)
+                .with_max_depth(ctxt.max_depth);
             s.interrupt = interrupt;
             s
         },

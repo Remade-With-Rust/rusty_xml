@@ -22,8 +22,8 @@ use std::borrow::Cow;
 
 use rusty_xml_tree::{Interrupt, InterruptPoll, NodeId, NodeKind, ParseSettings, XmlDoc};
 
-use crate::attr_dup::{WideSeen, ATTR_SCAN_MAX};
-use crate::error::XmlError;
+use rusty_xml_core::attr_dup::{WideSeen, ATTR_SCAN_MAX};
+use rusty_xml_core::XmlError;
 use crate::html_entities::{decode_html, Nul};
 use crate::html_tags::{self as tags, Tag, BODY, HEAD, HTML, P, UNKNOWN};
 
@@ -43,7 +43,7 @@ fn html_depth_cap(settings: &ParseSettings<'_>, options: i32) -> usize {
     settings.depth_cap(
         HTML_MAX_DEPTH_DEFAULT as usize,
         HTML_MAX_DEPTH_HUGE as usize,
-        (options & crate::parse::XML_PARSE_HUGE) != 0,
+        (options & rusty_xml_core::XML_PARSE_HUGE) != 0,
     )
 }
 
@@ -136,7 +136,7 @@ pub fn html_read_memory(
 /// exactly what [`html_read_memory`] returns.
 ///
 /// ```
-/// use rusty_xml_parser::{html_read_memory_with, ParseSettings};
+/// use rusty_xml_html::{html_read_memory_with, ParseSettings};
 ///
 /// let deep = format!("{}x", "<div>".repeat(300));
 /// // libxml2's cap: 254 divs under html and body, then the parse stops.
@@ -173,7 +173,7 @@ fn html_read(
     // up front. Otherwise libxml2 decides as it parses: a `<meta>` charset, or
     // a guess at the first non-ASCII byte (`html_encoding`, #27).
     let undeclared = encoding.is_none()
-        && crate::encoding::xml_detect_char_encoding(buffer) == crate::encoding::XmlCharEncoding::None
+        && rusty_xml_core::xml_detect_char_encoding(buffer) == rusty_xml_core::XmlCharEncoding::None
         && !buffer.starts_with(&[0x1f, 0x8b]);
     // Borrowed and validated once. Copying the input and re-validating it
     // lossily cost +6.5% / +21.9% parse Ir (fragments / pages).
@@ -181,7 +181,7 @@ fn html_read(
         crate::html_encoding::decode(buffer, interrupt)?
     } else {
         // The shared byte entry (#71), polling a transcoding pass in blocks.
-        let (bytes, _) = crate::encoding::decode_input(buffer, encoding, true, interrupt)?;
+        let (bytes, _) = rusty_xml_core::decode_input(buffer, encoding, true, interrupt)?;
         utf8_cow(bytes)
     };
     let (has_cr, has_nul, lt) = scan_cr_nul(text.as_bytes());
@@ -194,7 +194,7 @@ fn html_read(
 }
 
 fn interrupted() -> XmlError {
-    crate::error::interrupted_error()
+    rusty_xml_core::interrupted_error()
 }
 
 /// Does the input contain a CR, a NUL, and how many `<`? Fixed 64-byte blocks
@@ -311,7 +311,7 @@ fn html_parse_str(
     // 17/8 rather than 2 (#62): at 2, 428 of 1,017 real pages just overflowed
     // the reserve and doubled the arena, copying it; at 2.125 274 do, and a
     // page that just overflowed peaks at 2.4 MiB of commit instead of 5.7.
-    let mut doc = XmlDoc::with_node_capacity(Some("1.0"), crate::arena::reserve(text.len(), lt, 17, 8).max(4));
+    let mut doc = XmlDoc::with_node_capacity(Some("1.0"), rusty_xml_core::arena::reserve(text.len(), lt, 17, 8).max(4));
     doc.encoding = Some("HTML".into());
     // Mark it as an HTML document so the serializer can tell: C emits the
     // doctype where XML would emit a declaration.
@@ -340,7 +340,7 @@ fn html_parse_str(
     if p.stopped {
         return Err(interrupted());
     }
-    crate::arena::finish(&mut p.doc);
+    rusty_xml_core::arena::finish(&mut p.doc);
     Ok(p.doc)
 }
 
@@ -677,7 +677,7 @@ impl<'a> Parser<'a> {
         let line = 1 + before.iter().filter(|&&c| c == b'\n').count();
         let col = self.pos - before.iter().rposition(|&c| c == b'\n').map_or(0, |i| i + 1) + 1;
         let e = XmlError::new(
-            crate::error::XML_ERR_RESOURCE_LIMIT,
+            rusty_xml_core::XML_ERR_RESOURCE_LIMIT,
             format!(
                 "Excessive depth in document: {}, use XML_PARSE_HUGE option",
                 self.stack.len()
@@ -685,7 +685,7 @@ impl<'a> Parser<'a> {
             u32::try_from(line).unwrap_or(u32::MAX),
             u32::try_from(col).unwrap_or(u32::MAX),
         );
-        crate::error::record_fatal(&mut self.doc, &e);
+        rusty_xml_core::record_fatal(&mut self.doc, &e);
     }
 
     #[inline]

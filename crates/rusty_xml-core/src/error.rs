@@ -51,7 +51,7 @@ pub const XML_ERR_ENTITY_LOOP: i32 = 89;
 pub const XML_ERR_MISSING_ENCODING: i32 = 101;
 /// A conditional section keyword is neither INCLUDE nor IGNORE.
 pub const XML_ERR_CONDSEC_INVALID_KEYWORD: i32 = 95;
-/// A SAX handler, [`crate::xml_stop_parser`] or an [`rusty_xml_tree::Interrupt`] stopped the parse.
+/// A SAX handler, `xml_stop_parser` or an [`rusty_xml_tree::Interrupt`] stopped the parse.
 pub const XML_ERR_USER_STOP: i32 = 111;
 /// A resource limit was exceeded, such as the entity amplification factor.
 pub const XML_ERR_RESOURCE_LIMIT: i32 = 114;
@@ -95,12 +95,14 @@ impl XmlError {
 
 /// The error every interruptible entry reports once its interrupt fired:
 /// libxml2's `XML_ERR_USER_STOP` (#71: one constructor, not one per entry).
-pub(crate) fn interrupted_error() -> XmlError {
+#[doc(hidden)]
+pub fn interrupted_error() -> XmlError {
     XmlError::new(XML_ERR_USER_STOP, "Parser interrupted", 0, 0)
 }
 
 /// Record a fatal error on a tree a parse hands back anyway (recover mode,
 /// the HTML depth cap): one line, shared by both parsers (#71).
-pub(crate) fn record_fatal(doc: &mut rusty_xml_tree::XmlDoc, e: &XmlError) {
+#[doc(hidden)]
+pub fn record_fatal(doc: &mut rusty_xml_tree::XmlDoc, e: &XmlError) {
     doc.warnings.push(e.to_string());
 }

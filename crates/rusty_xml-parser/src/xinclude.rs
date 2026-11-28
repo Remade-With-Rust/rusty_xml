@@ -1,7 +1,7 @@
 //! XInclude 1.0. Resource fetch is caller-supplied; the library never opens the network.
 
 use rusty_xml_tree::{NodeId, NodeKind, ParseSettings, Walk, XmlDoc};
-use crate::error::{interrupted_error, XmlError};
+use rusty_xml_core::{interrupted_error, XmlError};
 use crate::parse::{default_parse_options, xml_read_memory_with};
 
 const XI: &str = "http://www.w3.org/2001/XInclude";
@@ -102,7 +102,7 @@ where
                     // or else as UTF-8, and refused when it is not (#70); it
                     // was decoded lossily, whatever it declared.
                     let encoding = doc.xml_get_prop(id, "encoding");
-                    let text = crate::encoding::decode_text(
+                    let text = rusty_xml_core::decode_text(
                         &bytes,
                         encoding.as_deref(),
                         settings.interrupt,
@@ -138,7 +138,7 @@ where
                     return Ok(true);
                 }
                 return Err(XmlError::new(
-                    crate::error::XML_ERR_DOCUMENT_EMPTY,
+                    rusty_xml_core::XML_ERR_DOCUMENT_EMPTY,
                     format!("XInclude failed to load {h}"),
                     0,
                     0,

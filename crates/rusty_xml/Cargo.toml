@@ -16,6 +16,7 @@ exclude = ["tests"]
 
 [dependencies]
 rusty_xml-parser = { workspace = true }
+rusty_xml-html = { workspace = true }
 rusty_xml-tree = { workspace = true }
 rusty_xml-sax = { workspace = true }
 rusty_xml-reader = { workspace = true }

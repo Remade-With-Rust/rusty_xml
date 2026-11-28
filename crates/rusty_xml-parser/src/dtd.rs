@@ -1,7 +1,7 @@
 //! DTD subset parser (internal + caller-supplied external). No network.
 
 use rusty_xml_tree::{AttrDecl, AttrDefault, ElementDecl, Interrupt, InterruptPoll, ParseSettings, XmlDtd};
-use crate::error::{interrupted_error, XmlError};
+use rusty_xml_core::{interrupted_error, XmlError};
 
 /// `xmlParseDTD` — parse a DTD from memory (caller already loaded the bytes).
 ///
@@ -33,7 +33,7 @@ pub fn xml_parse_dtd_with(
         return Err(interrupted_error());
     }
     let hint = text_decl_encoding(buffer);
-    let text = crate::encoding::decode_text(buffer, hint.as_deref(), settings.interrupt)?;
+    let text = rusty_xml_core::decode_text(buffer, hint.as_deref(), settings.interrupt)?;
     let body = skip_text_decl(&text)?;
     let mut dtd = parse_subset(body, false, false, settings.max_amplification, settings.interrupt)?;
     dtd.public_id = public_id.map(str::to_string);
@@ -75,7 +75,7 @@ fn skip_text_decl(text: &str) -> Result<&str, XmlError> {
     }
     let Some(end) = text.find("?>") else {
         return Err(XmlError::new(
-            crate::error::XML_ERR_XMLDECL_NOT_FINISHED,
+            rusty_xml_core::XML_ERR_XMLDECL_NOT_FINISHED,
             "parsing XML declaration: '?>' expected",
             1,
             0,
@@ -86,20 +86,20 @@ fn skip_text_decl(text: &str) -> Result<&str, XmlError> {
         let r = r.trim_start().strip_prefix('=').map(str::trim_start);
         let q = r.and_then(|r| r.chars().next()).filter(|&c| c == '"' || c == '\'');
         let (Some(r), Some(q)) = (r, q) else {
-            return Err(XmlError::new(crate::error::XML_ERR_XMLDECL_NOT_FINISHED, "Malformed version in text declaration", 1, 0));
+            return Err(XmlError::new(rusty_xml_core::XML_ERR_XMLDECL_NOT_FINISHED, "Malformed version in text declaration", 1, 0));
         };
         let Some(close) = r[1..].find(q) else {
-            return Err(XmlError::new(crate::error::XML_ERR_XMLDECL_NOT_FINISHED, "Malformed version in text declaration", 1, 0));
+            return Err(XmlError::new(rusty_xml_core::XML_ERR_XMLDECL_NOT_FINISHED, "Malformed version in text declaration", 1, 0));
         };
         let after = &r[1 + close + 1..];
         if !after.starts_with([' ', '\t', '\r', '\n']) {
-            return Err(XmlError::new(crate::error::XML_ERR_SPACE_REQUIRED, "Space needed here", 1, 0));
+            return Err(XmlError::new(rusty_xml_core::XML_ERR_SPACE_REQUIRED, "Space needed here", 1, 0));
         }
         rest = after.trim_start();
     }
     let Some(r) = rest.strip_prefix("encoding") else {
         return Err(XmlError::new(
-            crate::error::XML_ERR_MISSING_ENCODING,
+            rusty_xml_core::XML_ERR_MISSING_ENCODING,
             "Missing encoding in text declaration",
             1,
             0,
@@ -109,13 +109,13 @@ fn skip_text_decl(text: &str) -> Result<&str, XmlError> {
     let q = r.chars().next().filter(|&c| c == '"' || c == '\'');
     let close = q.and_then(|q| r[1..].find(q));
     let Some(close) = close else {
-        return Err(XmlError::new(crate::error::XML_ERR_ENCODING_NAME, "Invalid XML encoding name", 1, 0));
+        return Err(XmlError::new(rusty_xml_core::XML_ERR_ENCODING_NAME, "Invalid XML encoding name", 1, 0));
     };
     // Anything after the encoding but whitespace (a `standalone`, say) is
     // not part of a text declaration.
     if !r[1 + close + 1..].trim().is_empty() {
         return Err(XmlError::new(
-            crate::error::XML_ERR_XMLDECL_NOT_FINISHED,
+            rusty_xml_core::XML_ERR_XMLDECL_NOT_FINISHED,
             "parsing XML declaration: '?>' expected",
             1,
             0,
@@ -206,7 +206,7 @@ impl PeAmpl {
             && (self.expanded == u64::MAX || self.expanded / self.max_ampl > self.consumed)
         {
             return Err(XmlError::new(
-                crate::error::XML_ERR_RESOURCE_LIMIT,
+                rusty_xml_core::XML_ERR_RESOURCE_LIMIT,
                 "Maximum entity amplification factor exceeded, see xmlCtxtSetMaxAmplification.",
                 0,
                 0,
@@ -426,7 +426,7 @@ fn pos_of(s: &str, at: usize) -> (u32, u32) {
 /// keyword (95), a missing `[` (83), an IGNORE section never closed (59), and
 /// an INCLUDE section never closed or a `]]>` with no section open (60).
 fn resolve_conditional(src: &str) -> Result<String, XmlError> {
-    use crate::error::{
+    use rusty_xml_core::{
         XML_ERR_CONDSEC_INVALID, XML_ERR_CONDSEC_INVALID_KEYWORD, XML_ERR_CONDSEC_NOT_FINISHED,
         XML_ERR_EXT_SUBSET_NOT_FINISHED,
     };
@@ -682,7 +682,7 @@ fn subst_pe(
                 // PEReference ::= '%' Name ';' -- `%;` has no name at all.
                 if chars.peek() == Some(&';') {
                     return Err(XmlError::new(
-                        crate::error::XML_ERR_ENTITYREF_NO_NAME,
+                        rusty_xml_core::XML_ERR_ENTITYREF_NO_NAME,
                         "PEReference: no name",
                         0,
                         0,
@@ -698,7 +698,7 @@ fn subst_pe(
             }
             if internal && in_decl {
                 return Err(XmlError::new(
-                    crate::error::XML_ERR_ENTITYREF_NO_NAME,
+                    rusty_xml_core::XML_ERR_ENTITYREF_NO_NAME,
                     "PEReferences forbidden in internal subset",
                     0,
                     0,
@@ -722,7 +722,7 @@ fn subst_pe(
             // optional, and no whitespace may come before it.
             if !terminated {
                 return Err(XmlError::new(
-                    crate::error::XML_ERR_ENTITYREF_SEMICOL_MISSING,
+                    rusty_xml_core::XML_ERR_ENTITYREF_SEMICOL_MISSING,
                     "PEReference: expecting ';'",
                     0,
                     0,
@@ -817,7 +817,7 @@ fn decode_charrefs(s: &str) -> Result<String, &'static str> {
                 });
             }
             let radix = if hex { 16 } else { 10 };
-            let v = crate::charref::value(digits.as_bytes(), radix)
+            let v = rusty_xml_core::charref::value(digits.as_bytes(), radix)
                 .map_err(|_| "CharRef: value out of range")?;
             match char::from_u32(v).filter(|ch| crate::chvalid::xml_is_char(*ch as u32)) {
                 Some(ch) => out.push(ch),
@@ -1070,7 +1070,7 @@ impl<'a> DtdParser<'a> {
                     s.chars().find(|c| !crate::chvalid::xml_is_char(*c as u32))
                 {
                     return Err(XmlError::new(
-                        crate::error::XML_ERR_INVALID_CHAR,
+                        rusty_xml_core::XML_ERR_INVALID_CHAR,
                         format!("invalid character 0x{:X} in entity value", bad as u32),
                         0,
                         0,
@@ -1504,7 +1504,7 @@ impl<'a> DtdParser<'a> {
 
     fn err(&self, msg: &str) -> XmlError {
         let (line, col) = self.line_col();
-        XmlError::new(crate::error::XML_ERR_SPACE_REQUIRED, msg, line, col)
+        XmlError::new(rusty_xml_core::XML_ERR_SPACE_REQUIRED, msg, line, col)
     }
 
     /// Consume required whitespace, reporting whether any was there.
@@ -1748,7 +1748,7 @@ pub fn is_pubid_char(c: char) -> bool {
 /// only surfaced later as a depth-limit error pointing at the wrong entity.
 fn check_entity_graph(dtd: &XmlDtd) -> Result<(), XmlError> {
     const PREDEFINED: &[&str] = &["lt", "gt", "amp", "apos", "quot"];
-    let err = |m: String| XmlError::new(crate::error::XML_ERR_UNDECLARED_ENTITY, m, 0, 0);
+    let err = |m: String| XmlError::new(rusty_xml_core::XML_ERR_UNDECLARED_ENTITY, m, 0, 0);
 
     // Every reference in a literal must name a declared, parsed entity.
     // Only entity values form the reference graph: an ATTLIST default cannot
@@ -1812,7 +1812,7 @@ fn check_entity_graph(dtd: &XmlDtd) -> Result<(), XmlError> {
                     match mark.get(n.as_str()) {
                         Some(Mark::Active) => {
                             return Err(XmlError::new(
-                                crate::error::XML_ERR_ENTITY_LOOP,
+                                rusty_xml_core::XML_ERR_ENTITY_LOOP,
                                 "Detected an entity reference loop",
                                 0,
                                 0,

@@ -385,7 +385,8 @@ fn eightbit_to_utf8(
 
 /// Decode with an ASCII-compatible single-byte encoding: ISO-8859-1 or one of
 /// the 8-bit tables. `None` for every other encoding.
-pub(crate) fn single_byte_to_utf8(
+#[doc(hidden)]
+pub fn single_byte_to_utf8(
     input: &[u8],
     enc: XmlCharEncoding,
     interrupt: Option<&dyn Interrupt>,
@@ -400,7 +401,8 @@ pub(crate) fn single_byte_to_utf8(
 }
 
 /// Whether `single_byte_to_utf8` can decode `enc`.
-pub(crate) fn is_single_byte(enc: XmlCharEncoding) -> bool {
+#[doc(hidden)]
+pub fn is_single_byte(enc: XmlCharEncoding) -> bool {
     enc == XmlCharEncoding::Iso8859_1 || table_for(enc).is_some()
 }
 
@@ -594,7 +596,8 @@ pub fn xml_convert_to_utf8(
 /// As [`xml_convert_to_utf8`], but borrows the input when it is already UTF-8.
 /// The overwhelmingly common case is a UTF-8 document, and copying it whole
 /// before parsing costs one allocation and one full memcpy per parse.
-pub(crate) fn xml_convert_to_utf8_cow<'a>(
+#[doc(hidden)]
+pub fn xml_convert_to_utf8_cow<'a>(
     input: &'a [u8],
     hint: Option<&str>,
 ) -> Result<(std::borrow::Cow<'a, [u8]>, Option<&'static str>), XmlError> {
@@ -607,7 +610,8 @@ pub(crate) fn xml_convert_to_utf8_cow<'a>(
 /// declaration's), then, when `sniff_decl`, an `encoding` pseudo-attribute
 /// in the first kilobyte. UTF-8 input is borrowed, not checked; conversion
 /// polls `interrupt` every [`CONVERT_BLOCK`] bytes.
-pub(crate) fn decode_input<'a>(
+#[doc(hidden)]
+pub fn decode_input<'a>(
     input: &'a [u8],
     hint: Option<&str>,
     sniff_decl: bool,
@@ -686,7 +690,8 @@ pub(crate) fn decode_input<'a>(
 /// declared another encoding are refused, as libxml2 refuses them ("Invalid
 /// bytes in character encoding", `XML_ERR_INVALID_ENCODING`), instead of
 /// becoming U+FFFD (#70).
-pub(crate) fn decode_text<'a>(
+#[doc(hidden)]
+pub fn decode_text<'a>(
     input: &'a [u8],
     hint: Option<&str>,
     interrupt: Option<&dyn Interrupt>,

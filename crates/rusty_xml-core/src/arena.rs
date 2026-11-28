@@ -8,7 +8,7 @@ use rusty_xml_tree::XmlDoc;
 /// each. Never more than one node per 2 input bytes, the densest markup gets
 /// (`<i>x<i>x`, `<a b c>`), so input made of `<` cannot reserve more than a
 /// real tree of its size could fill.
-pub(crate) fn reserve(len: usize, markup: usize, num: usize, den: usize) -> usize {
+pub fn reserve(len: usize, markup: usize, num: usize, den: usize) -> usize {
     (markup.saturating_mul(num) / den).min(len / 2)
 }
 
@@ -17,7 +17,7 @@ pub(crate) fn reserve(len: usize, markup: usize, num: usize, den: usize) -> usiz
 /// `x | 1` against `=` finds both. Fixed 240-byte blocks with no exit inside
 /// vectorize, and 240 keeps the per-block count inside a `u8` while summing
 /// it a quarter as often as 64-byte blocks: 0.35 -> about 0.2 Ir per byte.
-pub(crate) fn count_lt_eq(b: &[u8]) -> usize {
+pub fn count_lt_eq(b: &[u8]) -> usize {
     const BLOCK: usize = 240;
     let mut n = 0usize;
     let mut blocks = b.chunks_exact(BLOCK);
@@ -38,7 +38,7 @@ pub(crate) fn count_lt_eq(b: &[u8]) -> usize {
 /// documentation, SVG and generated data, nodes per `<` plus `=` ran 1.0 to
 /// 1.45, where bytes per node ran 4 to 154, so `len / 10` overshot by up to
 /// 32 MiB of commit on sparse files and undershot dense ones.
-pub(crate) fn xml_reserve(input: &[u8]) -> usize {
+pub fn xml_reserve(input: &[u8]) -> usize {
     reserve(input.len(), count_lt_eq(input), 3, 2)
 }
 
@@ -46,7 +46,7 @@ pub(crate) fn xml_reserve(input: &[u8]) -> usize {
 /// seen so far, until there are enough of them to size the arena once for
 /// the whole document instead of doubling it chunk by chunk, which on Windows
 /// holds the old and the new arena at once.
-pub(crate) struct LengthHint {
+pub struct LengthHint {
     len: usize,
     seen: usize,
     markup: usize,
@@ -57,26 +57,26 @@ impl LengthHint {
     /// chunk of a few bytes does not decide a reservation for megabytes.
     const SAMPLE: usize = 64 << 10;
 
-    pub(crate) fn new(len: usize, buffered: &[u8]) -> Self {
+    pub fn new(len: usize, buffered: &[u8]) -> Self {
         let mut h = LengthHint { len, seen: 0, markup: 0 };
         h.see(buffered);
         h
     }
 
-    pub(crate) fn see(&mut self, b: &[u8]) {
+    pub fn see(&mut self, b: &[u8]) {
         self.seen += b.len();
         self.markup += count_lt_eq(b);
     }
 
     /// Enough bytes have been counted, or no more are coming.
-    pub(crate) fn ready(&self, terminate: bool) -> bool {
+    pub fn ready(&self, terminate: bool) -> bool {
         terminate || self.seen >= Self::SAMPLE
     }
 
     /// [`xml_reserve`]'s rule over the markup the bytes seen project to the
     /// whole length. Not capped at 32 MiB as an estimate from a prefix is:
     /// the caller vouched for the length.
-    pub(crate) fn nodes(&self) -> usize {
+    pub fn nodes(&self) -> usize {
         let len = self.len.max(self.seen);
         let markup = self.markup as u128 * len as u128 / self.seen.max(1) as u128;
         reserve(len, usize::try_from(markup).unwrap_or(usize::MAX), 3, 2)
@@ -86,7 +86,7 @@ impl LengthHint {
 /// The tree is complete: release the capacity the reserve over-estimated, so
 /// the held tree pays for its nodes only. Every parser that returns a tree
 /// ends with this, the push parser included (#70).
-pub(crate) fn finish(doc: &mut XmlDoc) {
+pub fn finish(doc: &mut XmlDoc) {
     doc.shrink_nodes();
 }
 

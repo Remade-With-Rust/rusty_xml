@@ -4,55 +4,11 @@ use rusty_xml_sax::{SaxAttr, SaxHandler};
 use rusty_xml_tree::{CompactString, Interrupt, InterruptPoll, NodeId, NodeKind, Walk, XmlDoc};
 pub use rusty_xml_tree::{ParseSettings, PARSE_MAX_AMPLIFICATION_DEFAULT};
 
-use crate::attr_dup::{WideSeen, ATTR_SCAN_MAX};
+use rusty_xml_core::attr_dup::{WideSeen, ATTR_SCAN_MAX};
 
 use crate::chvalid::{xml_is_char, xml_is_name_char, xml_is_name_start_char};
-use crate::error::*;
+use rusty_xml_core::*;
 
-/// libxml2 `xmlParserOption` bits (numeric identity).
-pub const XML_PARSE_RECOVER: i32 = 1 << 0;
-pub const XML_PARSE_NOENT: i32 = 1 << 1;
-pub const XML_PARSE_DTDLOAD: i32 = 1 << 2;
-pub const XML_PARSE_DTDATTR: i32 = 1 << 3;
-pub const XML_PARSE_DTDVALID: i32 = 1 << 4;
-pub const XML_PARSE_NOERROR: i32 = 1 << 5;
-pub const XML_PARSE_NOWARNING: i32 = 1 << 6;
-pub const XML_PARSE_PEDANTIC: i32 = 1 << 7;
-pub const XML_PARSE_NOBLANKS: i32 = 1 << 8;
-pub const XML_PARSE_SAX1: i32 = 1 << 9;
-pub const XML_PARSE_XINCLUDE: i32 = 1 << 10;
-pub const XML_PARSE_NONET: i32 = 1 << 11;
-pub const XML_PARSE_NODICT: i32 = 1 << 12;
-pub const XML_PARSE_NSCLEAN: i32 = 1 << 13;
-pub const XML_PARSE_NOCDATA: i32 = 1 << 14;
-pub const XML_PARSE_NOXINCNODE: i32 = 1 << 15;
-pub const XML_PARSE_COMPACT: i32 = 1 << 16;
-pub const XML_PARSE_OLD10: i32 = 1 << 17;
-pub const XML_PARSE_NOBASEFIX: i32 = 1 << 18;
-pub const XML_PARSE_HUGE: i32 = 1 << 19;
-pub const XML_PARSE_OLDSAX: i32 = 1 << 20;
-pub const XML_PARSE_IGNORE_ENC: i32 = 1 << 21;
-pub const XML_PARSE_BIG_LINES: i32 = 1 << 22;
-pub const XML_PARSE_NO_XXE: i32 = 1 << 23;
-pub const XML_PARSE_UNZIP: i32 = 1 << 24;
-
-/// Deliver SAX events without building a document tree.
-/// **A rusty_xml extension, not a libxml2 flag.**
-///
-/// Every entry point here materialises the whole document, including the ones
-/// whose job is streaming: `xml_sax_parse_memory` built a full tree and then
-/// discarded it, and `xml_reader_for_memory` builds a tree and walks it with a
-/// cursor. A consumer that only wants text -- an indexer, a document converter
-/// -- paid for a DOM it never touched.
-///
-/// With this set, character data, CDATA, comments, processing instructions and
-/// attributes create no nodes. The SAX event stream is unchanged and complete;
-/// the returned [`XmlDoc`] holds only the element skeleton and should be
-/// ignored.
-pub const XML_PARSE_NO_TREE: i32 = 1 << 30;
-pub const XML_PARSE_NO_SYS_CATALOG: i32 = 1 << 25;
-pub const XML_PARSE_CATALOG_PI: i32 = 1 << 26;
-pub const XML_PARSE_SKIP_IDS: i32 = 1 << 27;
 
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 const XMLNS_NS: &str = "http://www.w3.org/2000/xmlns/";
@@ -564,7 +520,7 @@ pub struct XmlPushParserCtxt {
     /// Buffer length at the last attempt to parse the prolog.
     prolog_tried: usize,
     /// [`xml_ctxt_set_expected_length`], until the arena is reserved from it.
-    length_hint: Option<crate::arena::LengthHint>,
+    length_hint: Option<rusty_xml_core::arena::LengthHint>,
 }
 
 impl XmlPushParserCtxt {
@@ -703,7 +659,7 @@ pub fn xml_ctxt_set_max_depth(ctxt: &mut XmlPushParserCtxt, max_depth: i32) {
 /// [`xml_read_memory`] sizes it, and `XML_PARSE_NO_TREE` builds no arena.
 pub fn xml_ctxt_set_expected_length(ctxt: &mut XmlPushParserCtxt, len: usize) {
     if (ctxt.options & XML_PARSE_NO_TREE) == 0 {
-        ctxt.length_hint = Some(crate::arena::LengthHint::new(len, &ctxt.buf));
+        ctxt.length_hint = Some(rusty_xml_core::arena::LengthHint::new(len, &ctxt.buf));
     }
 }
 
@@ -793,7 +749,7 @@ fn parse_chunk(
         ctxt.prolog_tried = ctxt.buf.len();
         // Conversion is stateful and the streaming path hands raw bytes to the
         // parser, so anything that is not already plain UTF-8 is buffered.
-        match crate::encoding::xml_convert_to_utf8_cow(&ctxt.buf, ctxt.encoding.as_deref()) {
+        match rusty_xml_core::xml_convert_to_utf8_cow(&ctxt.buf, ctxt.encoding.as_deref()) {
             Ok((std::borrow::Cow::Borrowed(b), _)) if b.len() == ctxt.buf.len() => {}
             _ => {
                 ctxt.no_stream = true;
@@ -903,7 +859,7 @@ fn parse_chunk(
     normalize_tokenized_attrs(&mut doc);
     // As the one-shot parse does: the push result kept whatever capacity
     // its doubling reached, up to 2.5x its nodes (#70).
-    crate::arena::finish(&mut doc);
+    rusty_xml_core::arena::finish(&mut doc);
     ctxt.buf = Vec::new();
     ctxt.buf.shrink_to_fit();
     ctxt.last_error = None;
@@ -938,7 +894,7 @@ fn fresh_parser<'a>(
             } else if hinted {
                 4
             } else {
-                crate::arena::xml_reserve(input).max(4)
+                rusty_xml_core::arena::xml_reserve(input).max(4)
             },
         ),
         stack: Vec::new(),
@@ -2260,7 +2216,7 @@ impl<'a> Parser<'a> {
 
     /// A character reference at `&#`: its character, checked against XML's
     /// `Char` production. The digits are read in place and valued by the
-    /// shared [`crate::charref::value`] (#70, #71); content and attribute
+    /// shared [`rusty_xml_core::charref::value`] (#70, #71); content and attribute
     /// values push the char directly, so a reference costs no allocation.
     fn parse_char_ref(&mut self) -> Result<char, XmlError> {
         self.expect_byte(b'&', XML_ERR_ENTITYREF_NO_NAME, "& expected")?;
@@ -2280,7 +2236,7 @@ impl<'a> Parser<'a> {
         // One pass over the digits, which hold no newline: the shared scan
         // (#71) values them and says where they end.
         let input: &'a [u8] = self.input;
-        let (n, val) = crate::charref::scan(&input[self.pos..], if hex { 16 } else { 10 });
+        let (n, val) = rusty_xml_core::charref::scan(&input[self.pos..], if hex { 16 } else { 10 });
         if n == 0 {
             return Err(self.err(
                 if hex { XML_ERR_INVALID_HEX_CHARREF } else { XML_ERR_INVALID_DEC_CHARREF },
@@ -2497,7 +2453,7 @@ impl<'a> Parser<'a> {
                 // shared value parse also refuses a sign or an uppercase
                 // `X`, which `from_str_radix` and the old marker test let
                 // through; libxml2 refuses both.
-                match crate::charref::value(digits.as_bytes(), radix)
+                match rusty_xml_core::charref::value(digits.as_bytes(), radix)
                     .ok()
                     .filter(|&v| xml_is_char(v))
                     .and_then(char::from_u32)
@@ -3799,12 +3755,12 @@ fn parse_doc_pooled(
     pools: &mut ParsePools,
 ) -> Result<XmlDoc, XmlError> {
     if cfg.settings.interrupt.is_some_and(|i| i.is_interrupted()) {
-        return Err(crate::error::interrupted_error());
+        return Err(rusty_xml_core::interrupted_error());
     }
     // The shared byte entry (#71); a transcoding pass polls the interrupt in
     // blocks (#70).
     let (converted, enc_name) =
-        crate::encoding::decode_input(buffer, encoding, true, cfg.settings.interrupt)?;
+        rusty_xml_core::decode_input(buffer, encoding, true, cfg.settings.interrupt)?;
     parse_utf8(&converted, enc_name.as_deref(), options, sax, cfg, pools)
 }
 
@@ -3849,7 +3805,7 @@ fn parse_utf8(
                 // so the end of the parse has nothing to shrink (#80).
                 1
             } else {
-                crate::arena::xml_reserve(buffer).max(4)
+                rusty_xml_core::arena::xml_reserve(buffer).max(4)
             },
         ),
         stack,
@@ -3901,7 +3857,7 @@ fn parse_utf8(
                 _ => {}
             }
             // The arena was reserved from the markup; give back what it overshot.
-            crate::arena::finish(&mut p.doc);
+            rusty_xml_core::arena::finish(&mut p.doc);
             Ok(p.doc)
         }
         Err(e) => {
@@ -3994,7 +3950,7 @@ fn apply_dtd_defaults(
         // A walk over every element, after the parse loop but inside an
         // interruptible call: ticked like the loop it follows (#70).
         if let Some(p) = poll.as_deref_mut() {
-            p.tick().map_err(|_| crate::error::interrupted_error())?;
+            p.tick().map_err(|_| rusty_xml_core::interrupted_error())?;
         }
         let Some(list) = by_elem.get(doc.name(id)) else {
             continue;

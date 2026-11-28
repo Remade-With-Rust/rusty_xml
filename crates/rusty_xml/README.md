@@ -328,7 +328,9 @@ The workspace mirrors libxml2's headers, not its build:
 ```text
 crates/
   rusty_xml           public facade  ← depend on this
-  rusty_xml-parser    parser.h — well-formed, encodings, push, catalogs, HTML
+  rusty_xml-core      what both parsers share — errors, encodings, option bits
+  rusty_xml-parser    parser.h — well-formed XML, push, SAX, DTDs, XInclude, catalogs
+  rusty_xml-html      HTMLparser.h — HTML 2.15 trees
   rusty_xml-tree      tree.h — arena DOM
   rusty_xml-sax       SAX2.h — recorder + xmllint-debug dump
   rusty_xml-reader    xmlreader.h

@@ -45,12 +45,15 @@ pub(crate) enum Decision {
 
 /// Decode `b` as [`decide`] says. The input is validated as UTF-8 once, here,
 /// and the scanner and the result both reuse that.
+/// `ignore_meta` (`HTML_PARSE_IGNORE_ENC`) skips the `<meta>` check, as
+/// libxml2's does; the first non-ASCII byte still decides (#84).
 pub(crate) fn decode<'b>(
     b: &'b [u8],
+    ignore_meta: bool,
     interrupt: Option<&dyn rusty_xml_tree::Interrupt>,
 ) -> Result<Cow<'b, str>, rusty_xml_core::XmlError> {
     let valid = std::str::from_utf8(b).ok();
-    Ok(match decide(b, valid) {
+    Ok(match decide(b, valid, ignore_meta) {
         Decision::Utf8 => match valid {
             Some(s) => Cow::Borrowed(s),
             None => Cow::Owned(String::from_utf8_lossy(b).into_owned()),
@@ -104,6 +107,8 @@ struct Scan<'a> {
     lo: usize,
     ascii: &'a str,
     pos: usize,
+    /// `HTML_PARSE_IGNORE_ENC`: a `<meta>` decides nothing (#84).
+    ignore_meta: bool,
 }
 
 /// What a step of the scan found.
@@ -121,6 +126,7 @@ impl<'a> Scan<'a> {
             lo: at,
             ascii: Self::slice(b, src, at, hi),
             pos: at,
+            ignore_meta: false,
         }
     }
 
@@ -349,7 +355,7 @@ impl<'a> Scan<'a> {
             // A tag cut off by the end of input is dropped.
             return Step::Done(Decision::Utf8);
         }
-        if is_meta {
+        if is_meta && !self.ignore_meta {
             if let Some(d) = check_meta(attrs, self.pos) {
                 return Step::Done(d);
             }
@@ -422,9 +428,11 @@ impl<'a> Scan<'a> {
 }
 
 /// libxml2's decision for input with no BOM and no `encoding` argument.
-/// `src` is the input as text when it is valid UTF-8.
-pub(crate) fn decide<'a>(b: &'a [u8], src: Option<&'a str>) -> Decision {
+/// `src` is the input as text when it is valid UTF-8; `ignore_meta` is
+/// `HTML_PARSE_IGNORE_ENC`.
+pub(crate) fn decide<'a>(b: &'a [u8], src: Option<&'a str>, ignore_meta: bool) -> Decision {
     let mut s = Scan::new(b, src, 0);
+    s.ignore_meta = ignore_meta;
     if s.rest_is_ascii() {
         return Decision::Utf8;
     }
@@ -646,7 +654,7 @@ mod tests {
     use XmlCharEncoding::{Iso8859_1, Iso8859_2, Windows1252};
 
     fn d(b: &[u8]) -> Decision {
-        decide(b, std::str::from_utf8(b).ok())
+        decide(b, std::str::from_utf8(b).ok(), false)
     }
 
     #[test]

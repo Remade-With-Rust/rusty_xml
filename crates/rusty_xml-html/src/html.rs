@@ -30,6 +30,9 @@ use crate::html_tags::{self as tags, Tag, BODY, HEAD, HTML, P, UNKNOWN};
 /// libxml2 `htmlParserOption` bits we honour.
 pub const HTML_PARSE_NOIMPLIED: i32 = 1 << 13;
 pub const HTML_PARSE_NONET: i32 = 1 << 11;
+/// libxml2's `HTML_PARSE_IGNORE_ENC`, the same bit as `XML_PARSE_IGNORE_ENC`:
+/// ignore a `<meta>` charset and read the bytes with the fallback (#84).
+pub const HTML_PARSE_IGNORE_ENC: i32 = rusty_xml_core::XML_PARSE_IGNORE_ENC;
 
 /// libxml2's HTML nesting cap (`nodePush`): an element that would sit
 /// deeper is refused and the parse stops there (#48).
@@ -178,10 +181,12 @@ fn html_read(
     // Borrowed and validated once. Copying the input and re-validating it
     // lossily cost +6.5% / +21.9% parse Ir (fragments / pages).
     let text = if undeclared {
-        crate::html_encoding::decode(buffer, interrupt)?
+        crate::html_encoding::decode(buffer, (options & HTML_PARSE_IGNORE_ENC) != 0, interrupt)?
     } else {
         // The shared byte entry (#71), polling a transcoding pass in blocks.
-        let (bytes, _) = rusty_xml_core::decode_input(buffer, encoding, true, interrupt)?;
+        // An XML declaration's `encoding` is never read: libxml2's HTML
+        // parser takes a leading `<?xm` as UTF-8 (#84).
+        let (bytes, _) = rusty_xml_core::decode_input(buffer, encoding, false, interrupt)?;
         utf8_cow(bytes)
     };
     let (has_cr, has_nul, lt) = scan_cr_nul(text.as_bytes());

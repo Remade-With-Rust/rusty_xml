@@ -10,7 +10,7 @@
 //! reader, `xml_parse_dtd`, XInclude.
 
 use rusty_xml::{
-    default_parse_options, html_read_memory_with, xml_create_push_parser_ctxt, xml_ctxt_set_max_depth, xml_parse_chunk,
+    default_parse_options, html_read_memory_with, HTML_PARSE_IGNORE_ENC, SaxHandler, XML_PARSE_IGNORE_ENC, xml_create_push_parser_ctxt, xml_ctxt_set_max_depth, xml_parse_chunk,
     xml_parse_chunk_interruptible, xml_parse_dtd, xml_parse_dtd_with, xml_read_memory,
     xml_read_memory_with, xml_reader_for_memory_with, xml_sax_parse_memory_with,
     xml_xinclude_process_with, ParseSettings, NullSax, XmlDoc, XmlError, XmlSaxParser,
@@ -285,4 +285,77 @@ fn gate_encodings() {
     .unwrap();
     let out = String::from_utf8(rusty_xml::xml_save_doc(&h, 0)).unwrap();
     assert!(out.contains("caf"), "{out}");
+}
+
+// ---- encoding override and XML_PARSE_IGNORE_ENC ---------------------------
+
+/// The caller's `encoding` argument, and `XML_PARSE_IGNORE_ENC`, decide over
+/// the document's declaration on every entry that takes them (#84). The
+/// document is UTF-8 text declaring ISO-8859-1: as declared it reads "Ã©".
+/// Skipped: `xml_parse_dtd` (no `encoding` argument and no options; a text
+/// declaration decides) and XInclude (an included document is parsed with
+/// fixed options and no override).
+#[test]
+fn gate_encoding_override_and_ignore_enc() {
+    let b: &[u8] = b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<r>\xc3\xa9</r>\n";
+    let text = |d: &XmlDoc| d.xml_node_get_content(d.xml_doc_get_root_element().unwrap());
+    // (encoding argument, options) -> (text, reported encoding)
+    let cases: [(Option<&str>, i32, &str, Option<&str>); 4] = [
+        (None, 0, "\u{c3}\u{a9}", Some("ISO-8859-1")),
+        (None, XML_PARSE_IGNORE_ENC, "é", None),
+        (Some("UTF-8"), 0, "é", Some("UTF-8")),
+        (Some("UTF-8"), XML_PARSE_IGNORE_ENC, "é", Some("UTF-8")),
+    ];
+    for (enc, opts, want, reported) in cases {
+        let row = format!("encoding {enc:?}, options {opts:#x}");
+        let d = xml_read_memory(b, None, enc, opts).unwrap();
+        assert_eq!((text(&d).as_str(), d.encoding.as_deref()), (want, reported), "tree: {row}");
+        let r = rusty_xml::XmlTextReader::xml_reader_for_memory(b, None, enc, opts).unwrap();
+        drop(r);
+        // Push, streamed in small chunks and buffered whole.
+        for chunk in [7, b.len()] {
+            let mut ctxt = xml_create_push_parser_ctxt(&[], None, enc, opts);
+            for ch in b.chunks(chunk) {
+                xml_parse_chunk(&mut ctxt, ch, 0).unwrap();
+            }
+            let d = xml_parse_chunk(&mut ctxt, &[], 1).unwrap().unwrap();
+            assert_eq!(
+                (text(&d).as_str(), d.encoding.as_deref()),
+                (want, reported),
+                "push in {chunk}-byte chunks: {row}"
+            );
+        }
+        // SAX takes no encoding argument: the flag rows only.
+        if enc.is_none() {
+            #[derive(Default)]
+            struct Text(String);
+            impl SaxHandler for Text {
+                fn characters(&mut self, t: &str) {
+                    self.0.push_str(t);
+                }
+            }
+            for o in [opts, opts | XML_PARSE_NO_TREE] {
+                let mut h = Text::default();
+                xml_sax_parse_memory_with(b, o, &mut h, &ParseSettings::new()).unwrap();
+                assert_eq!(h.0, want, "sax: options {o:#x}");
+                let mut h = Text::default();
+                XmlSaxParser::new().parse_memory(b, o, &mut h).unwrap();
+                assert_eq!(h.0, want, "XmlSaxParser: options {o:#x}");
+            }
+        }
+    }
+    // HTML: an XML declaration's encoding is never used, and the override
+    // and HTML_PARSE_IGNORE_ENC both stop a <meta> charset from deciding.
+    let p = |b: &[u8], enc: Option<&str>, opts: i32| {
+        let d = html_read_memory_with(b, None, enc, opts, &ParseSettings::new()).unwrap();
+        d.xml_node_get_content(d.xml_doc_get_root_element().unwrap())
+    };
+    let xml_decl: &[u8] = b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><p>\xc3\xa9</p>";
+    assert_eq!(p(xml_decl, None, 0), "é");
+    let meta: &[u8] = b"<meta charset=\"utf-8\"><p>\xe9</p>";
+    assert_eq!(p(meta, None, 0), "\u{fffd}");
+    assert_eq!(p(meta, None, HTML_PARSE_IGNORE_ENC), "é");
+    let meta: &[u8] = b"<meta charset=\"iso-8859-1\"><p>\xc3\xa9</p>";
+    assert_eq!(p(meta, None, 0), "\u{c3}\u{a9}");
+    assert_eq!(p(meta, Some("UTF-8"), 0), "é");
 }

@@ -9,9 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.11.0](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-tree-v0.10.6...rusty_xml-tree-v0.11.0) - 2026-11-28
 
-### Added
+### Changed
 
-- [**breaking**] one settings type on every long call ([#92](https://github.com/Remade-With-Rust/rusty_xml/pull/92))
+- `ParseSettings` is the only settings type: every long call in the workspace takes it in its `*_with` form ([#92](https://github.com/Remade-With-Rust/rusty_xml/issues/92), [#93](https://github.com/Remade-With-Rust/rusty_xml/pull/93)).
 
 ## [0.10.5](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-tree-v0.10.4...rusty_xml-tree-v0.10.5) - 2026-11-20
 

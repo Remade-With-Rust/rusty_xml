@@ -7,8 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.11.0](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-core-v0.10.6...rusty_xml-core-v0.11.0) - 2026-11-28
+## 0.11.0 - 2026-11-28
 
 ### Added
 
-- [**breaking**] rusty_xml-core and rusty_xml-html split from rusty_xml-parser ([#92](https://github.com/Remade-With-Rust/rusty_xml/pull/92))
+- First release: the code the XML and HTML parsers share, split from `rusty_xml-parser`. It holds the error type, byte decoding and its tables, the node-arena rule, the attribute-duplicate set, numeric character references and the `XML_PARSE_*` option bits. The parsers' plumbing is public but hidden from the docs ([#92](https://github.com/Remade-With-Rust/rusty_xml/issues/92), [#93](https://github.com/Remade-With-Rust/rusty_xml/pull/93)).
+

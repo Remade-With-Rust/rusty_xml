@@ -3,9 +3,9 @@
 use crate::interrupt::{NoPoll, Poll, PollWith};
 use crate::ValidError;
 use rusty_xml_parser::{default_parse_options, xml_read_memory};
-use rusty_xml_tree::{Interrupt, NodeId, NodeKind, Walk, XmlDoc};
+use rusty_xml_tree::{Interrupt, ParseSettings, NodeId, NodeKind, Walk, XmlDoc};
 use rusty_xml_xpath::{
-    xml_xpath_cast_to_boolean, xml_xpath_eval, xml_xpath_eval_interruptible, XPathError,
+    xml_xpath_cast_to_boolean, xml_xpath_eval, xml_xpath_eval_with, XPathError,
     XPathObject, XmlXPathContext,
 };
 
@@ -20,16 +20,20 @@ pub fn xml_schematron_validate_doc(sch: &[u8], doc: &XmlDoc) -> Result<(), Strin
     schematron_validate(sch, doc, &mut NoPoll).map_err(ValidError::into_message)
 }
 
-/// [`xml_schematron_validate_doc`], stopping with [`ValidError::Interrupted`]
-/// once `interrupt` fires. It is polled before and after the schema is
-/// parsed, between XPath evaluations, and inside each evaluation, so one
-/// expensive test cannot run past it (#58).
-pub fn xml_schematron_validate_doc_interruptible(
+/// [`xml_schematron_validate_doc`] with [`ParseSettings`], and typed
+/// errors. With an interrupt it stops with [`ValidError::Interrupted`] once
+/// that fires; it is polled before and after the schema is parsed, between
+/// XPath evaluations, and inside each evaluation, so one expensive test
+/// cannot run past it (#58). The other fields are not used (#92).
+pub fn xml_schematron_validate_doc_with(
     sch: &[u8],
     doc: &XmlDoc,
-    interrupt: &dyn Interrupt,
+    settings: &ParseSettings<'_>,
 ) -> Result<(), ValidError> {
-    schematron_validate(sch, doc, &mut PollWith::new(interrupt))
+    match settings.interrupt {
+        Some(i) => schematron_validate(sch, doc, &mut PollWith::new(i)),
+        None => schematron_validate(sch, doc, &mut NoPoll),
+    }
 }
 
 fn schematron_validate<P: Poll>(sch: &[u8], doc: &XmlDoc, poll: &mut P) -> Result<(), ValidError> {
@@ -128,7 +132,7 @@ fn eval(
 ) -> Result<Option<XPathObject>, ValidError> {
     match interrupt {
         None => Ok(xml_xpath_eval(expr, ctx).ok()),
-        Some(i) => match xml_xpath_eval_interruptible(expr, ctx, i) {
+        Some(i) => match xml_xpath_eval_with(expr, ctx, &ParseSettings::new().with_interrupt(i)) {
             Ok(o) => Ok(Some(o)),
             Err(XPathError::Interrupted) => Err(ValidError::Interrupted),
             Err(_) => Ok(None),

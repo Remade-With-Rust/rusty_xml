@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use rusty_xml_parser::{xml_read_memory, xml_read_memory_with, XmlError, XmlParseSettings};
+use rusty_xml_parser::{xml_read_memory, xml_read_memory_with, XmlError};
 use rusty_xml_tree::{NodeId, NodeKind, ParseSettings, XmlDoc};
 
 /// libxml2 `xmlReaderTypes`.
@@ -89,8 +89,7 @@ impl XmlTextReader {
         options: i32,
         settings: &ParseSettings<'_>,
     ) -> Result<Self, XmlError> {
-        let s = XmlParseSettings::from(*settings);
-        let doc = xml_read_memory_with(buffer, url, encoding, options, &s)?;
+        let doc = xml_read_memory_with(buffer, url, encoding, options, settings)?;
         Ok(Self::xml_reader_walker(doc))
     }
 

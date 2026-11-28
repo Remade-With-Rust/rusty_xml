@@ -29,3 +29,6 @@ pub use html::*;
 pub use html_entities::{decode_html_text, html_entity};
 pub use xinclude::*;
 pub use dtd::*;
+/// The one settings type every long call takes (#71, #92), at this crate's
+/// path too.
+pub use rusty_xml_tree::{ParseSettings, PARSE_MAX_AMPLIFICATION_DEFAULT};

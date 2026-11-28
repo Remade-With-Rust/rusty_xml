@@ -3,7 +3,7 @@
 use crate::interrupt::{NoPoll, Poll};
 use crate::ValidError;
 use rusty_xml_parser::{default_parse_options, xml_read_memory};
-use rusty_xml_tree::{Interrupt, InterruptPoll, NodeId, NodeKind, Walk, XmlDoc};
+use rusty_xml_tree::{InterruptPoll, ParseSettings, NodeId, NodeKind, Walk, XmlDoc};
 use std::cell::Cell;
 use std::collections::HashMap;
 
@@ -60,16 +60,20 @@ pub fn xml_relaxng_validate_doc(rng_xml: &[u8], doc: &XmlDoc) -> Result<(), Stri
     relaxng_validate(rng_xml, doc, &mut NoPoll).map_err(ValidError::into_message)
 }
 
-/// [`xml_relaxng_validate_doc`], stopping with [`ValidError::Interrupted`]
-/// once `interrupt` fires. It is polled before and after the schema is
-/// parsed, and every few hundred elements matched, including elements
-/// re-matched while trying alternatives.
-pub fn xml_relaxng_validate_doc_interruptible(
+/// [`xml_relaxng_validate_doc`] with [`ParseSettings`], and typed errors.
+/// With an interrupt it stops with [`ValidError::Interrupted`] once that
+/// fires; it is polled before and after the schema is parsed, and every few
+/// hundred elements matched, including elements re-matched while trying
+/// alternatives. The other fields are not used (#92).
+pub fn xml_relaxng_validate_doc_with(
     rng_xml: &[u8],
     doc: &XmlDoc,
-    interrupt: &dyn Interrupt,
+    settings: &ParseSettings<'_>,
 ) -> Result<(), ValidError> {
-    relaxng_validate(rng_xml, doc, &mut InterruptPoll::new(interrupt))
+    match settings.interrupt {
+        Some(i) => relaxng_validate(rng_xml, doc, &mut InterruptPoll::new(i)),
+        None => relaxng_validate(rng_xml, doc, &mut NoPoll),
+    }
 }
 
 fn relaxng_validate<P: Poll>(rng_xml: &[u8], doc: &XmlDoc, poll: &mut P) -> Result<(), ValidError> {

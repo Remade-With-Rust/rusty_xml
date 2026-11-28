@@ -3,7 +3,7 @@
 use crate::interrupt::{NoPoll, Poll};
 use crate::ValidError;
 use std::rc::Rc;
-use rusty_xml_tree::{Interrupt, InterruptPoll, NodeId, NodeKind, XmlDoc};
+use rusty_xml_tree::{InterruptPoll, ParseSettings, NodeId, NodeKind, XmlDoc};
 use std::cmp::Ordering;
 
 /// A namespace scope: (prefix, URI) pairs, `""` for the default namespace.
@@ -26,15 +26,20 @@ pub fn xml_c14n_doc_dump_memory(
     c14n(doc, exclusive, with_comments, &mut NoPoll).map_err(ValidError::into_message)
 }
 
-/// [`xml_c14n_doc_dump_memory`], stopping with [`ValidError::Interrupted`]
-/// once `interrupt` fires. It is polled every few hundred nodes written.
-pub fn xml_c14n_doc_dump_memory_interruptible(
+/// [`xml_c14n_doc_dump_memory`] with [`ParseSettings`], and typed errors.
+/// With an interrupt it stops with [`ValidError::Interrupted`] once that
+/// fires; it is polled every few hundred nodes written. The other fields are
+/// not used (#92).
+pub fn xml_c14n_doc_dump_memory_with(
     doc: &XmlDoc,
     exclusive: bool,
     with_comments: bool,
-    interrupt: &dyn Interrupt,
+    settings: &ParseSettings<'_>,
 ) -> Result<Vec<u8>, ValidError> {
-    c14n(doc, exclusive, with_comments, &mut InterruptPoll::new(interrupt))
+    match settings.interrupt {
+        Some(i) => c14n(doc, exclusive, with_comments, &mut InterruptPoll::new(i)),
+        None => c14n(doc, exclusive, with_comments, &mut NoPoll),
+    }
 }
 
 fn c14n<P: Poll>(

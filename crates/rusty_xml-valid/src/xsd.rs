@@ -3,7 +3,7 @@
 use crate::interrupt::{NoPoll, Poll};
 use crate::ValidError;
 use rusty_xml_parser::{default_parse_options, xml_read_memory};
-use rusty_xml_tree::{Interrupt, InterruptPoll, NodeId, NodeKind, Walk, XmlDoc};
+use rusty_xml_tree::{InterruptPoll, ParseSettings, NodeId, NodeKind, Walk, XmlDoc};
 use std::cell::Cell;
 use std::collections::HashMap;
 
@@ -46,15 +46,19 @@ pub fn xml_schema_validate_doc(xsd: &[u8], doc: &XmlDoc) -> Result<(), String> {
     schema_validate(xsd, doc, &mut NoPoll).map_err(ValidError::into_message)
 }
 
-/// [`xml_schema_validate_doc`], stopping with [`ValidError::Interrupted`]
-/// once `interrupt` fires. It is polled before and after the schema is
-/// parsed, and every few hundred elements checked.
-pub fn xml_schema_validate_doc_interruptible(
+/// [`xml_schema_validate_doc`] with [`ParseSettings`], and typed errors.
+/// With an interrupt it stops with [`ValidError::Interrupted`] once that
+/// fires; it is polled before and after the schema is parsed, and every few
+/// hundred elements checked. The other fields are not used (#92).
+pub fn xml_schema_validate_doc_with(
     xsd: &[u8],
     doc: &XmlDoc,
-    interrupt: &dyn Interrupt,
+    settings: &ParseSettings<'_>,
 ) -> Result<(), ValidError> {
-    schema_validate(xsd, doc, &mut InterruptPoll::new(interrupt))
+    match settings.interrupt {
+        Some(i) => schema_validate(xsd, doc, &mut InterruptPoll::new(i)),
+        None => schema_validate(xsd, doc, &mut NoPoll),
+    }
 }
 
 fn schema_validate<P: Poll>(xsd: &[u8], doc: &XmlDoc, poll: &mut P) -> Result<(), ValidError> {

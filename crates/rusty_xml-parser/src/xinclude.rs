@@ -2,7 +2,7 @@
 
 use rusty_xml_tree::{NodeId, NodeKind, ParseSettings, Walk, XmlDoc};
 use crate::error::{interrupted_error, XmlError};
-use crate::parse::{default_parse_options, xml_read_memory_with, XmlParseSettings};
+use crate::parse::{default_parse_options, xml_read_memory_with};
 
 const XI: &str = "http://www.w3.org/2001/XInclude";
 
@@ -114,8 +114,8 @@ where
                     doc.xml_unlink_node(id);
                     return Ok(true);
                 }
-                let s = XmlParseSettings::from(*settings);
-                let included = xml_read_memory_with(&bytes, Some(&h), None, default_parse_options(), &s)?;
+                let included =
+                    xml_read_memory_with(&bytes, Some(&h), None, default_parse_options(), settings)?;
                 if let Some(root) = included.xml_doc_get_root_element() {
                     graft(doc, parent, id, &included, root);
                     doc.xml_unlink_node(id);

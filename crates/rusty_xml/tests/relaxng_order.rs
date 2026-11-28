@@ -118,7 +118,7 @@ fn an_interrupt_during_the_second_pass_is_returned() {
         false
     };
     assert_eq!(
-        xml_relaxng_validate_doc_interruptible(rng.as_bytes(), &doc, &counting),
+        xml_relaxng_validate_doc_with(rng.as_bytes(), &doc, &ParseSettings::new().with_interrupt(&counting)),
         Err(ValidError::Failed("extra element content".into()))
     );
     let total = polls.get();
@@ -129,7 +129,7 @@ fn an_interrupt_during_the_second_pass_is_returned() {
         fired.get() >= total * 3 / 4
     };
     assert_eq!(
-        xml_relaxng_validate_doc_interruptible(rng.as_bytes(), &doc, &late),
+        xml_relaxng_validate_doc_with(rng.as_bytes(), &doc, &ParseSettings::new().with_interrupt(&late)),
         Err(ValidError::Interrupted)
     );
 }

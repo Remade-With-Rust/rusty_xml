@@ -159,7 +159,7 @@ fn schematron_interrupt_stops_inside_one_evaluation() {
     let deadline = t + Duration::from_millis(100);
     let by_clock = move || Instant::now() >= deadline;
     assert_eq!(
-        xml_schematron_validate_doc_interruptible(SLOW_SCH.as_bytes(), &doc, &by_clock),
+        xml_schematron_validate_doc_with(SLOW_SCH.as_bytes(), &doc, &ParseSettings::new().with_interrupt(&by_clock)),
         Err(ValidError::Interrupted)
     );
     assert!(t.elapsed() < Duration::from_secs(3), "took {:?}", t.elapsed());
@@ -176,7 +176,7 @@ fn schematron_without_a_firing_interrupt_is_unchanged() {
         r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron"><pattern><rule context="/r"><assert test="count(f) = 2">two f</assert><assert test="((">broken</assert></rule></pattern></schema>"#,
     ] {
         assert_eq!(
-            xml_schematron_validate_doc_interruptible(sch.as_bytes(), &doc, &never)
+            xml_schematron_validate_doc_with(sch.as_bytes(), &doc, &ParseSettings::new().with_interrupt(&never))
                 .map_err(ValidError::into_message),
             xml_schematron_validate_doc(sch.as_bytes(), &doc),
             "{sch}"

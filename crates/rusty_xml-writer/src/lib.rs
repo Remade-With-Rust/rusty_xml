@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use rusty_xml_tree::{Interrupt, InterruptPoll, Interrupted, NodeId, NodeKind, XmlDoc};
+use rusty_xml_tree::{InterruptPoll, Interrupted, NodeId, NodeKind, ParseSettings, XmlDoc};
 
 /// libxml2 `xmlSaveOption` bits.
 pub const XML_SAVE_FORMAT: i32 = 1 << 0;
@@ -362,14 +362,18 @@ pub fn xml_save_doc(doc: &XmlDoc, options: i32) -> Vec<u8> {
     save_doc(doc, options, None).unwrap_or_default()
 }
 
-/// [`xml_save_doc`], stopping with `Err(Interrupted)` once `interrupt` fires.
-/// It is polled before writing and every few hundred nodes; an uninterrupted
-/// call returns exactly the bytes [`xml_save_doc`] returns.
-pub fn xml_save_doc_interruptible(
+/// [`xml_save_doc`] with [`ParseSettings`]: with an interrupt it stops with
+/// `Err(Interrupted)` once that fires, polled before writing and every few
+/// hundred nodes. An uninterrupted call returns exactly the bytes
+/// [`xml_save_doc`] returns. The other fields are not used (#92).
+pub fn xml_save_doc_with(
     doc: &XmlDoc,
     options: i32,
-    interrupt: &dyn Interrupt,
+    settings: &ParseSettings<'_>,
 ) -> Result<Vec<u8>, Interrupted> {
+    let Some(interrupt) = settings.interrupt else {
+        return save_doc(doc, options, None);
+    };
     let mut poll = InterruptPoll::new(interrupt);
     poll.check()?;
     save_doc(doc, options, Some(&mut poll))

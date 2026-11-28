@@ -92,105 +92,11 @@ const XML_ENT_FIXED_COST: u64 = 20;
 /// Entity nesting limit, for expansion and for re-parsing a replacement.
 const MAX_ENTITY_DEPTH: u32 = 40;
 
-/// Settings libxml2 keeps on `xmlParserCtxt` beyond the option bits.
-///
-/// Pass one to the `*_with` entry points. Build it from [`Default`] (or
-/// [`XmlParseSettings::new`]) and the `with_*` methods; the struct is
-/// `#[non_exhaustive]` so later settings can be added without a break.
-#[derive(Clone, Copy)]
-#[non_exhaustive]
-pub struct XmlParseSettings<'a> {
-    /// `xmlCtxtSetMaxAmplification`: the entity amplification factor, default
-    /// [`XML_MAX_AMPLIFICATION_DEFAULT`]. Once entity expansion passes
-    /// 1,000,000 bytes, the parse fails if the expanded size divided by this
-    /// factor exceeds the input consumed so far. 0 is treated as 1. Raise it
-    /// only for trusted input.
-    pub max_amplification: u32,
-    /// Cooperative cancellation: polled at token boundaries; when it fires
-    /// the parse fails with `XML_ERR_USER_STOP` (111), even under
-    /// `XML_PARSE_RECOVER`.
-    pub interrupt: Option<&'a dyn Interrupt>,
-    /// The nesting cap (#71), as HTML has had since #48: `0` (the default)
-    /// for 5,000, or 1,000,000 under `XML_PARSE_HUGE`; a positive value for
-    /// that cap; a negative value for none.
-    pub max_depth: i32,
-}
-
-impl Default for XmlParseSettings<'_> {
-    fn default() -> Self {
-        Self {
-            max_amplification: XML_MAX_AMPLIFICATION_DEFAULT,
-            interrupt: None,
-            max_depth: 0,
-        }
-    }
-}
-
-/// The XML settings a nested parse gets from the caller's (#70): XInclude
-/// and the reader parse with the interrupt, amplification and depth cap
-/// they were given.
-impl<'a> From<ParseSettings<'a>> for XmlParseSettings<'a> {
-    fn from(p: ParseSettings<'a>) -> Self {
-        let mut s = XmlParseSettings::new()
-            .with_max_amplification(p.max_amplification)
-            .with_max_depth(p.max_depth);
-        s.interrupt = p.interrupt;
-        s
-    }
-}
-
-/// Every XML entry runs on the one settings type (#71).
-impl<'a> From<XmlParseSettings<'a>> for ParseSettings<'a> {
-    fn from(s: XmlParseSettings<'a>) -> Self {
-        let mut p = ParseSettings::new()
-            .with_max_amplification(s.max_amplification)
-            .with_max_depth(s.max_depth);
-        p.interrupt = s.interrupt;
-        p
-    }
-}
-
-impl std::fmt::Debug for XmlParseSettings<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("XmlParseSettings")
-            .field("max_amplification", &self.max_amplification)
-            .field("max_depth", &self.max_depth)
-            .field("interrupt", &self.interrupt.is_some())
-            .finish()
-    }
-}
-
-impl<'a> XmlParseSettings<'a> {
-    /// The defaults: amplification factor 5, no interrupt.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the entity amplification factor (`xmlCtxtSetMaxAmplification`).
-    pub fn with_max_amplification(mut self, max_amplification: u32) -> Self {
-        self.max_amplification = max_amplification;
-        self
-    }
-
-    /// Sets the interrupt the parse polls.
-    pub fn with_interrupt(mut self, interrupt: &'a dyn Interrupt) -> Self {
-        self.interrupt = Some(interrupt);
-        self
-    }
-
-    /// Sets the nesting cap: `0` for the default, a positive cap, or `-1`
-    /// for none.
-    pub fn with_max_depth(mut self, max_depth: i32) -> Self {
-        self.max_depth = max_depth;
-        self
-    }
-}
-
 /// The XML nesting cap: 5,000, or 1,000,000 under `XML_PARSE_HUGE`, unless the
 /// settings set one (#71). The rule is the HTML parser's, shared through
 /// [`ParseSettings::depth_cap`].
-fn xml_depth_cap(s: &XmlParseSettings<'_>, options: i32) -> u32 {
-    let cap = ParseSettings::from(*s).depth_cap(
+fn xml_depth_cap(s: &ParseSettings<'_>, options: i32) -> u32 {
+    let cap = s.depth_cap(
         MAX_DEPTH as usize,
         MAX_DEPTH_HUGE as usize,
         (options & XML_PARSE_HUGE) != 0,
@@ -201,7 +107,7 @@ fn xml_depth_cap(s: &XmlParseSettings<'_>, options: i32) -> u32 {
 /// What a parse needs from its caller beyond the option bits.
 #[derive(Clone, Copy, Default)]
 struct ParseCfg<'a> {
-    settings: XmlParseSettings<'a>,
+    settings: ParseSettings<'a>,
     /// Poll the SAX handler's [`SaxHandler::stop_requested`].
     sax_stop: bool,
     /// Under `XML_PARSE_RECOVER`, where the fatal error that ended the parse
@@ -417,14 +323,17 @@ pub fn xml_read_memory(
     parse_doc(buffer, url, encoding, options, &mut sink, ParseCfg::default())
 }
 
-/// [`xml_read_memory`] with [`XmlParseSettings`]: the entity amplification
-/// factor (`xmlCtxtSetMaxAmplification`) and an optional interrupt.
+/// [`xml_read_memory`] with [`ParseSettings`]: the entity amplification
+/// factor (`xmlCtxtSetMaxAmplification`), the nesting cap and an optional
+/// interrupt. With an interrupt, the parse polls it at token boundaries and
+/// fails with `XML_ERR_USER_STOP` (111) once it fires; not interrupted, it
+/// returns exactly what [`xml_read_memory`] returns.
 pub fn xml_read_memory_with(
     buffer: &[u8],
     url: Option<&str>,
     encoding: Option<&str>,
     options: i32,
-    settings: &XmlParseSettings<'_>,
+    settings: &ParseSettings<'_>,
 ) -> Result<XmlDoc, XmlError> {
     let mut sink = rusty_xml_sax::NullSax;
     let cfg = ParseCfg {
@@ -433,20 +342,6 @@ pub fn xml_read_memory_with(
         recovered: None,
     };
     parse_doc(buffer, url, encoding, options, &mut sink, cfg)
-}
-
-/// [`xml_read_memory`] that polls `interrupt` at token boundaries and fails
-/// with `XML_ERR_USER_STOP` (111) once it fires. Not interrupted, it returns
-/// exactly what [`xml_read_memory`] returns.
-pub fn xml_read_memory_interruptible(
-    buffer: &[u8],
-    url: Option<&str>,
-    encoding: Option<&str>,
-    options: i32,
-    interrupt: &dyn Interrupt,
-) -> Result<XmlDoc, XmlError> {
-    let settings = XmlParseSettings::new().with_interrupt(interrupt);
-    xml_read_memory_with(buffer, url, encoding, options, &settings)
 }
 
 /// `xmlReadDoc`.
@@ -482,17 +377,17 @@ pub fn xml_ctxt_read_memory(
     encoding: Option<&str>,
     options: i32,
 ) -> Result<XmlDoc, XmlError> {
-    xml_ctxt_read_memory_with(ctxt, buffer, url, encoding, options, &XmlParseSettings::new())
+    xml_ctxt_read_memory_with(ctxt, buffer, url, encoding, options, &ParseSettings::new())
 }
 
-/// [`xml_ctxt_read_memory`] with [`XmlParseSettings`].
+/// [`xml_ctxt_read_memory`] with [`ParseSettings`].
 pub fn xml_ctxt_read_memory_with(
     ctxt: &mut XmlParserCtxt,
     buffer: &[u8],
     url: Option<&str>,
     encoding: Option<&str>,
     options: i32,
-    settings: &XmlParseSettings<'_>,
+    settings: &ParseSettings<'_>,
 ) -> Result<XmlDoc, XmlError> {
     let opts = if options != 0 { options } else { ctxt.options };
     let recovered = std::cell::Cell::new(None);
@@ -528,15 +423,17 @@ pub fn xml_sax_parse_memory(
     options: i32,
     sax: &mut dyn SaxHandler,
 ) -> Result<XmlDoc, XmlError> {
-    xml_sax_parse_memory_with(buffer, options, sax, &XmlParseSettings::new())
+    xml_sax_parse_memory_with(buffer, options, sax, &ParseSettings::new())
 }
 
-/// [`xml_sax_parse_memory`] with [`XmlParseSettings`].
+/// [`xml_sax_parse_memory`] with [`ParseSettings`]: the amplification factor,
+/// the nesting cap and an optional interrupt, polled as
+/// [`xml_read_memory_with`] polls it.
 pub fn xml_sax_parse_memory_with(
     buffer: &[u8],
     options: i32,
     sax: &mut dyn SaxHandler,
-    settings: &XmlParseSettings<'_>,
+    settings: &ParseSettings<'_>,
 ) -> Result<XmlDoc, XmlError> {
     with_thread_pools(|pools| sax_parse(buffer, options, sax, settings, pools))
 }
@@ -546,7 +443,7 @@ fn sax_parse(
     buffer: &[u8],
     options: i32,
     sax: &mut dyn SaxHandler,
-    settings: &XmlParseSettings<'_>,
+    settings: &ParseSettings<'_>,
     pools: &mut ParsePools,
 ) -> Result<XmlDoc, XmlError> {
     let mut gate = StopGate {
@@ -620,7 +517,7 @@ impl XmlSaxParser {
         options: i32,
         sax: &mut dyn SaxHandler,
     ) -> Result<XmlDoc, XmlError> {
-        self.parse_memory_with(buffer, options, sax, &XmlParseSettings::new())
+        self.parse_memory_with(buffer, options, sax, &ParseSettings::new())
     }
 
     /// [`xml_sax_parse_memory_with`], starting from the buffers earlier
@@ -630,21 +527,10 @@ impl XmlSaxParser {
         buffer: &[u8],
         options: i32,
         sax: &mut dyn SaxHandler,
-        settings: &XmlParseSettings<'_>,
+        settings: &ParseSettings<'_>,
     ) -> Result<XmlDoc, XmlError> {
         sax_parse(buffer, options, sax, settings, &mut self.pools)
     }
-}
-
-/// [`xml_sax_parse_memory`] that also polls `interrupt`.
-pub fn xml_sax_parse_memory_interruptible(
-    buffer: &[u8],
-    options: i32,
-    sax: &mut dyn SaxHandler,
-    interrupt: &dyn Interrupt,
-) -> Result<XmlDoc, XmlError> {
-    let settings = XmlParseSettings::new().with_interrupt(interrupt);
-    xml_sax_parse_memory_with(buffer, options, sax, &settings)
 }
 
 /// Push parser context (`xmlCreatePushParserCtxt`).
@@ -782,7 +668,7 @@ fn push_fail(
 }
 
 /// `xmlCtxtSetMaxAmplification` for a push context; see
-/// [`XmlParseSettings::max_amplification`]. 0 is treated as 1.
+/// [`ParseSettings::max_amplification`]. 0 is treated as 1.
 #[doc(alias = "xmlCtxtSetMaxAmplification")]
 pub fn xml_ctxt_set_max_amplification(ctxt: &mut XmlPushParserCtxt, max_ampl: u32) {
     ctxt.max_ampl = max_ampl.max(1);
@@ -839,10 +725,10 @@ fn parse_chunk(
     interrupt: Option<&dyn Interrupt>,
 ) -> Result<Option<XmlDoc>, XmlError> {
     let cfg = ParseCfg {
-        settings: XmlParseSettings {
-            max_amplification: ctxt.max_ampl,
-            interrupt,
-            max_depth: 0,
+        settings: {
+            let mut s = ParseSettings::new().with_max_amplification(ctxt.max_ampl);
+            s.interrupt = interrupt;
+            s
         },
         sax_stop: false,
         recovered: None,

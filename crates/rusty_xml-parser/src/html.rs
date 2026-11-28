@@ -20,7 +20,7 @@
 
 use std::borrow::Cow;
 
-use rusty_xml_tree::{Interrupt, InterruptPoll, NodeId, NodeKind, XmlDoc};
+use rusty_xml_tree::{Interrupt, InterruptPoll, NodeId, NodeKind, ParseSettings, XmlDoc};
 
 use crate::attr_dup::{WideSeen, ATTR_SCAN_MAX};
 use crate::error::XmlError;
@@ -37,76 +37,14 @@ pub const HTML_MAX_DEPTH_DEFAULT: u32 = 256;
 /// The cap under `XML_PARSE_HUGE` (libxml2's `HTML_PARSE_HUGE`, the same bit).
 pub const HTML_MAX_DEPTH_HUGE: u32 = 2048;
 
-/// Settings for an HTML parse beyond the option bits.
-///
-/// Pass one to [`html_read_memory_with`]. Build it from [`Default`] (or
-/// [`HtmlParseSettings::new`]) and the `with_*` methods; the struct is
-/// `#[non_exhaustive]` so later settings can be added without a break.
-#[derive(Clone, Copy, Default)]
-#[non_exhaustive]
-pub struct HtmlParseSettings<'a> {
-    /// The nesting cap, counting `html` and `body`.
-    ///
-    /// - `0` (the default): libxml2's, [`HTML_MAX_DEPTH_DEFAULT`] (256), or
-    ///   [`HTML_MAX_DEPTH_HUGE`] (2048) when the options carry
-    ///   `XML_PARSE_HUGE`.
-    /// - A positive value: that cap.
-    /// - A negative value (`-1`): no cap.
-    ///
-    /// An element that would sit deeper than the cap is dropped and the parse
-    /// stops, keeping the tree built so far, as libxml2 does. The error
-    /// (`XML_ERR_RESOURCE_LIMIT`, 114, libxml2's "Excessive depth in
-    /// document" message) is recorded in [`XmlDoc::warnings`].
-    pub max_depth: i32,
-    /// Cooperative cancellation, as [`html_read_memory_interruptible`].
-    pub interrupt: Option<&'a dyn Interrupt>,
-}
-
-impl std::fmt::Debug for HtmlParseSettings<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("HtmlParseSettings")
-            .field("max_depth", &self.max_depth)
-            .field("interrupt", &self.interrupt.is_some())
-            .finish()
-    }
-}
-
-impl<'a> HtmlParseSettings<'a> {
-    /// The defaults: libxml2's nesting cap, no interrupt.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the nesting cap: `0` for libxml2's, a positive cap, or `-1` for
-    /// none.
-    pub fn with_max_depth(mut self, max_depth: i32) -> Self {
-        self.max_depth = max_depth;
-        self
-    }
-
-    /// Sets the interrupt the parse polls.
-    pub fn with_interrupt(mut self, interrupt: &'a dyn Interrupt) -> Self {
-        self.interrupt = Some(interrupt);
-        self
-    }
-
-    /// The cap in stack entries for these options.
-    fn depth_cap(&self, options: i32) -> usize {
-        rusty_xml_tree::ParseSettings::from(*self).depth_cap(
-            HTML_MAX_DEPTH_DEFAULT as usize,
-            HTML_MAX_DEPTH_HUGE as usize,
-            (options & crate::parse::XML_PARSE_HUGE) != 0,
-        )
-    }
-}
-
-/// The HTML entries run on the one settings type too (#71).
-impl<'a> From<HtmlParseSettings<'a>> for rusty_xml_tree::ParseSettings<'a> {
-    fn from(s: HtmlParseSettings<'a>) -> Self {
-        let mut p = rusty_xml_tree::ParseSettings::new().with_max_depth(s.max_depth);
-        p.interrupt = s.interrupt;
-        p
-    }
+/// The HTML nesting cap in stack entries: [`HTML_MAX_DEPTH_DEFAULT`], or
+/// [`HTML_MAX_DEPTH_HUGE`] under `XML_PARSE_HUGE`, unless the settings set one.
+fn html_depth_cap(settings: &ParseSettings<'_>, options: i32) -> usize {
+    settings.depth_cap(
+        HTML_MAX_DEPTH_DEFAULT as usize,
+        HTML_MAX_DEPTH_HUGE as usize,
+        (options & crate::parse::XML_PARSE_HUGE) != 0,
+    )
 }
 
 /// `htmlInsertMode`.
@@ -175,21 +113,37 @@ pub fn html_read_memory(
     encoding: Option<&str>,
     options: i32,
 ) -> Result<XmlDoc, XmlError> {
-    html_read(buffer, url, encoding, options, &HtmlParseSettings::default())
+    html_read(buffer, url, encoding, options, &ParseSettings::new())
 }
 
-/// [`html_read_memory`] with [`HtmlParseSettings`]: the nesting cap and an
-/// optional interrupt.
+/// [`html_read_memory`] with [`ParseSettings`]: the nesting cap and an
+/// optional interrupt. HTML has no entities, so `max_amplification` is not
+/// used.
+///
+/// The nesting cap counts `html` and `body`:
+/// - `max_depth` 0 (the default): libxml2's, [`HTML_MAX_DEPTH_DEFAULT`] (256),
+///   or [`HTML_MAX_DEPTH_HUGE`] (2048) when the options carry `XML_PARSE_HUGE`.
+/// - A positive value: that cap.
+/// - A negative value (`-1`): no cap.
+///
+/// An element that would sit deeper than the cap is dropped and the parse
+/// stops, keeping the tree built so far, as libxml2 does. The error
+/// (`XML_ERR_RESOURCE_LIMIT`, 114, libxml2's "Excessive depth in document"
+/// message) is recorded in [`XmlDoc::warnings`].
+///
+/// With an interrupt, the parse polls it at token boundaries and fails with
+/// `XML_ERR_USER_STOP` (111) once it fires; not interrupted, it returns
+/// exactly what [`html_read_memory`] returns.
 ///
 /// ```
-/// use rusty_xml_parser::{html_read_memory_with, HtmlParseSettings};
+/// use rusty_xml_parser::{html_read_memory_with, ParseSettings};
 ///
 /// let deep = format!("{}x", "<div>".repeat(300));
 /// // libxml2's cap: 254 divs under html and body, then the parse stops.
-/// let doc = html_read_memory_with(deep.as_bytes(), None, None, 0, &HtmlParseSettings::new()).unwrap();
+/// let doc = html_read_memory_with(deep.as_bytes(), None, None, 0, &ParseSettings::new()).unwrap();
 /// assert!(doc.warnings[0].contains("Excessive depth in document: 256"));
 /// // No cap.
-/// let all = HtmlParseSettings::new().with_max_depth(-1);
+/// let all = ParseSettings::new().with_max_depth(-1);
 /// let doc = html_read_memory_with(deep.as_bytes(), None, None, 0, &all).unwrap();
 /// assert!(doc.warnings.is_empty());
 /// ```
@@ -198,22 +152,9 @@ pub fn html_read_memory_with(
     url: Option<&str>,
     encoding: Option<&str>,
     options: i32,
-    settings: &HtmlParseSettings<'_>,
+    settings: &ParseSettings<'_>,
 ) -> Result<XmlDoc, XmlError> {
     html_read(buffer, url, encoding, options, settings)
-}
-
-/// [`html_read_memory`] that polls `interrupt` at token boundaries and fails
-/// with `XML_ERR_USER_STOP` (111) once it fires. Not interrupted, it returns
-/// exactly what [`html_read_memory`] returns.
-pub fn html_read_memory_interruptible(
-    buffer: &[u8],
-    url: Option<&str>,
-    encoding: Option<&str>,
-    options: i32,
-    interrupt: &dyn Interrupt,
-) -> Result<XmlDoc, XmlError> {
-    html_read(buffer, url, encoding, options, &HtmlParseSettings::new().with_interrupt(interrupt))
 }
 
 fn html_read(
@@ -221,7 +162,7 @@ fn html_read(
     url: Option<&str>,
     encoding: Option<&str>,
     options: i32,
-    settings: &HtmlParseSettings<'_>,
+    settings: &ParseSettings<'_>,
 ) -> Result<XmlDoc, XmlError> {
     let _ = url;
     let interrupt = settings.interrupt;
@@ -249,7 +190,7 @@ fn html_read(
     } else {
         text
     };
-    html_parse_str(&text, options, has_nul, interrupt, settings.depth_cap(options), lt)
+    html_parse_str(&text, options, has_nul, interrupt, html_depth_cap(settings, options), lt)
 }
 
 fn interrupted() -> XmlError {

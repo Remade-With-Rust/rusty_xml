@@ -2322,7 +2322,7 @@ fn numeric(r: &[u8]) -> Option<(Repl, usize)> {
     // The digit scan shared with the XML side (#71). Past a u32 is past
     // U+10FFFF, and both become U+FFFD, as C's clamped sum does; a long run
     // of digits is never an overflow that keeps the text.
-    let (n, v) = crate::charref::scan(r.get(j..).unwrap_or(&[]), radix);
+    let (n, v) = rusty_xml_core::charref::scan(r.get(j..).unwrap_or(&[]), radix);
     if n == 0 {
         return None;
     }

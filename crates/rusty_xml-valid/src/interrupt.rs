@@ -1,11 +1,12 @@
 //! Interruptible validation and canonicalization (#39).
 //!
-//! Every long-running entry point of this crate has an `*_interruptible`
-//! twin that takes a `&dyn Interrupt`, polls it every few hundred units of
-//! work (an element visited, a content model step, a Schematron test), and
-//! returns [`ValidError::Interrupted`] once it fires. An interrupt that does
-//! not fire changes nothing: the twin returns exactly what the plain call
-//! returns, with the plain call's message in [`ValidError::Failed`].
+//! Every long-running entry point of this crate has a `*_with` twin that
+//! takes a [`ParseSettings`](rusty_xml_tree::ParseSettings). With an
+//! interrupt it polls it every few hundred units of work (an element visited,
+//! a content model step, a Schematron test), and returns
+//! [`ValidError::Interrupted`] once it fires. An interrupt that does not fire
+//! changes nothing: the twin returns exactly what the plain call returns,
+//! with the plain call's message in [`ValidError::Failed`].
 //!
 //! The plain calls run the same code with a poll that compiles to nothing,
 //! so they keep their signatures and their cost.

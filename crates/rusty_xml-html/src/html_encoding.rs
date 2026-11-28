@@ -28,7 +28,7 @@
 
 use std::borrow::Cow;
 
-use crate::encoding::{
+use rusty_xml_core::{
     is_single_byte, single_byte_to_utf8, xml_parse_char_encoding, XmlCharEncoding,
 };
 use crate::html_entities::{decode_html, Nul};
@@ -48,7 +48,7 @@ pub(crate) enum Decision {
 pub(crate) fn decode<'b>(
     b: &'b [u8],
     interrupt: Option<&dyn rusty_xml_tree::Interrupt>,
-) -> Result<Cow<'b, str>, crate::error::XmlError> {
+) -> Result<Cow<'b, str>, rusty_xml_core::XmlError> {
     let valid = std::str::from_utf8(b).ok();
     Ok(match decide(b, valid) {
         Decision::Utf8 => match valid {

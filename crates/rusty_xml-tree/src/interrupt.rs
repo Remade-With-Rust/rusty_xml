@@ -5,8 +5,9 @@
 //! stop a parse, an XPath evaluation, a validation, a canonicalization or a
 //! save from another thread (a .NET `CancellationToken` behind an FFI layer,
 //! or a Rust pipeline with its own deadline) passes an [`Interrupt`] to the
-//! `*_interruptible` variant of the call. The call polls it every so often
-//! and returns its crate's "interrupted" error once it fires.
+//! `*_with` form of the call, in its [`ParseSettings`](crate::ParseSettings)
+//! (a push parse takes it per chunk). The call polls it every so often and
+//! returns its crate's "interrupted" error once it fires.
 //!
 //! Rules every interruptible call keeps:
 //!

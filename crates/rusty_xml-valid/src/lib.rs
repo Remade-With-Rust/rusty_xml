@@ -11,8 +11,8 @@ mod schematron;
 
 use content::ContentModel;
 use interrupt::{NoPoll, Poll};
-use rusty_xml_tree::{
-    AttrDecl, AttrDefault, ElementDecl, Interrupt, InterruptPoll, NodeId, NodeKind, Walk,
+use rusty_xml_tree::{ParseSettings, 
+    AttrDecl, AttrDefault, ElementDecl, InterruptPoll, NodeId, NodeKind, Walk,
     XmlDoc, XmlDtd,
 };
 use std::collections::HashMap;
@@ -30,15 +30,16 @@ pub fn xml_validate_document(doc: &XmlDoc) -> Result<(), String> {
     xml_validate_dtd(doc, dtd)
 }
 
-/// [`xml_validate_document`], stopping with [`ValidError::Interrupted`] once
-/// `interrupt` fires. It is polled before the walk and every few hundred
-/// elements.
-pub fn xml_validate_document_interruptible(
+/// [`xml_validate_document`] with [`ParseSettings`], and typed errors. With
+/// an interrupt it stops with [`ValidError::Interrupted`] once that fires; it
+/// is polled before the walk and every few hundred elements. The other
+/// fields are not used (#92).
+pub fn xml_validate_document_with(
     doc: &XmlDoc,
-    interrupt: &dyn Interrupt,
+    settings: &ParseSettings<'_>,
 ) -> Result<(), ValidError> {
     let dtd = doc.dtd.as_ref().ok_or("no DTD")?;
-    xml_validate_dtd_interruptible(doc, dtd, interrupt)
+    xml_validate_dtd_with(doc, dtd, settings)
 }
 
 /// `xmlValidateDtd`.
@@ -47,14 +48,17 @@ pub fn xml_validate_dtd(doc: &XmlDoc, dtd: &XmlDtd) -> Result<(), String> {
     validate_dtd(doc, dtd, &mut NoPoll).map_err(ValidError::into_message)
 }
 
-/// [`xml_validate_dtd`], stopping with [`ValidError::Interrupted`] once
-/// `interrupt` fires.
-pub fn xml_validate_dtd_interruptible(
+/// [`xml_validate_dtd`] with [`ParseSettings`], and typed errors: stops with
+/// [`ValidError::Interrupted`] once `settings.interrupt` fires (#92).
+pub fn xml_validate_dtd_with(
     doc: &XmlDoc,
     dtd: &XmlDtd,
-    interrupt: &dyn Interrupt,
+    settings: &ParseSettings<'_>,
 ) -> Result<(), ValidError> {
-    validate_dtd(doc, dtd, &mut InterruptPoll::new(interrupt))
+    match settings.interrupt {
+        Some(i) => validate_dtd(doc, dtd, &mut InterruptPoll::new(i)),
+        None => validate_dtd(doc, dtd, &mut NoPoll),
+    }
 }
 
 fn validate_dtd<P: Poll>(doc: &XmlDoc, dtd: &XmlDtd, poll: &mut P) -> Result<(), ValidError> {

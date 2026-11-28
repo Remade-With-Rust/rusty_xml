@@ -1,0 +1,19 @@
+[package]
+name = "rusty_xml-html"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+description = "HTML parser (libxml2 2.15 HTMLparser.h semantics), no C"
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+rusty_xml-core = { workspace = true }
+rusty_xml-tree = { workspace = true }
+
+[lints]
+workspace = true

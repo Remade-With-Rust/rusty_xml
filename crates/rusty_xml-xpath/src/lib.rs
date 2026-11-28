@@ -8,7 +8,7 @@
 
 #![forbid(unsafe_code)]
 
-use rusty_xml_tree::{Interrupt, Interrupted, NodeId, NodeKind, Walk, XmlDoc};
+use rusty_xml_tree::{Interrupt, Interrupted, NodeId, NodeKind, ParseSettings, Walk, XmlDoc};
 use std::cell::Cell;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -48,7 +48,7 @@ impl XPathObject {
 }
 
 /// Why an evaluation failed, as the typed entry points report it
-/// ([`xml_xpath_eval_interruptible`]). The plain entry points report the
+/// ([`xml_xpath_eval_with`]). The plain entry points report the
 /// same failures as their `Display` text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -151,7 +151,7 @@ impl<'a> XmlXPathContext<'a> {
     /// node evaluated, each node an axis visits, each node merged by a union,
     /// and for `translate()` by the product of its string lengths. A plain
     /// evaluation that passes the cap fails with a message; the typed
-    /// [`xml_xpath_eval_interruptible`] fails with
+    /// [`xml_xpath_eval_with`] fails with
     /// [`XPathError::OpLimitExceeded`]. Unlike libxml2, whose `opCount`
     /// accumulates until the caller resets it, the count starts at zero for
     /// every evaluation.
@@ -406,24 +406,24 @@ pub fn xml_xpath_eval(expr: &str, ctx: &XmlXPathContext<'_>) -> Result<XPathObje
     eval_root(&ast, ctx, None).map_err(|e| e.to_string())
 }
 
-/// [`xml_xpath_eval`], stoppable from another thread (#39).
+/// [`xml_xpath_eval`] with [`ParseSettings`], and typed errors (#39, #92).
 ///
-/// `interrupt` is polled about every [`rusty_xml_tree::INTERRUPT_POLL_EVERY`]
-/// operations (the units [`XmlXPathContext::set_op_limit`] counts); once it
-/// fires the evaluation returns [`XPathError::Interrupted`]. An evaluation
-/// that is not interrupted returns exactly what [`xml_xpath_eval`] returns,
-/// with its error text in [`XPathError::Eval`]. Pass
-/// [`rusty_xml_tree::NeverInterrupt`] to get typed errors only.
-pub fn xml_xpath_eval_interruptible(
+/// An interrupt in the settings, stoppable from another thread, is polled
+/// about every [`rusty_xml_tree::INTERRUPT_POLL_EVERY`] operations (the units
+/// [`XmlXPathContext::set_op_limit`] counts); once it fires the evaluation
+/// returns [`XPathError::Interrupted`]. An evaluation that is not interrupted
+/// returns exactly what [`xml_xpath_eval`] returns, with its error text in
+/// [`XPathError::Eval`]. The other fields are not used.
+pub fn xml_xpath_eval_with(
     expr: &str,
     ctx: &XmlXPathContext<'_>,
-    interrupt: &dyn Interrupt,
+    settings: &ParseSettings<'_>,
 ) -> Result<XPathObject, XPathError> {
-    if interrupt.is_interrupted() {
+    if settings.is_interrupted() {
         return Err(XPathError::Interrupted);
     }
     let ast = parse_xpath(expr)?;
-    eval_root(&ast, ctx, Some(interrupt))
+    eval_root(&ast, ctx, settings.interrupt)
 }
 
 /// `xmlXPathCastToBoolean`.

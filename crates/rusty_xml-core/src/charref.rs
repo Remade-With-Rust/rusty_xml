@@ -11,7 +11,7 @@
 
 /// Why digits have no value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Bad {
+pub enum Bad {
     /// No digits, or a byte that is not a digit of the radix (a sign, an
     /// uppercase `X` marker, anything else).
     Digits,
@@ -25,7 +25,7 @@ pub(crate) enum Bad {
 /// empty run is `(0, Err(Bad::Digits))`. A value past U+10FFFF that still
 /// fits a `u32` is returned as it is, for the caller's policy to judge.
 #[inline(always)]
-pub(crate) fn scan(bytes: &[u8], radix: u32) -> (usize, Result<u32, Bad>) {
+pub fn scan(bytes: &[u8], radix: u32) -> (usize, Result<u32, Bad>) {
     // A u64 clamped just past u32::MAX: one compare per digit, as the HTML
     // decoder's clamped sum had, and an overflow is still told apart from a
     // value past U+10FFFF. Checked u32 arithmetic cost the HTML numeric
@@ -52,7 +52,7 @@ pub(crate) fn scan(bytes: &[u8], radix: u32) -> (usize, Result<u32, Bad>) {
 /// `[0-9a-fA-F]+`. Anything else, a sign or an uppercase `X` included, is
 /// `Bad::Digits`.
 #[inline]
-pub(crate) fn value(digits: &[u8], radix: u32) -> Result<u32, Bad> {
+pub fn value(digits: &[u8], radix: u32) -> Result<u32, Bad> {
     match scan(digits, radix) {
         (n, r) if n == digits.len() => r,
         _ => Err(Bad::Digits),

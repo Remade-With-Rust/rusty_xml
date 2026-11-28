@@ -1,10 +1,10 @@
 //! One settings type for every long-running call (#71).
 //!
-//! The HTML and XML parsers, the push and SAX entries, DTD loading, XInclude
-//! and the reader all take a [`ParseSettings`]: the interrupt they poll, the
-//! nesting cap and the entity amplification factor. The parser crate exports
-//! it under its older names as well (`XmlParseSettings`, `HtmlParseSettings`),
-//! so code written against either keeps compiling.
+//! Every long call takes a [`ParseSettings`] in its `*_with` form: the HTML
+//! and XML parsers, SAX, DTD loading, XInclude, the reader, XPath, the
+//! validators, C14N and save. It carries the interrupt they poll, the nesting
+//! cap and the entity amplification factor; a call ignores the fields it has
+//! no use for. Since 0.11 it is the only settings type (#92).
 
 use crate::{Interrupt, InterruptPoll};
 

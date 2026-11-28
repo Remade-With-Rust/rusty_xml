@@ -7,11 +7,12 @@ repository.workspace = true
 authors.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "UTF-8 well-formed XML parser (libxml2 parser.h semantics)"
+description = "Well-formed XML parser (libxml2 parser.h semantics): push, SAX, DTDs, XInclude"
 keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+rusty_xml-core = { workspace = true }
 rusty_xml-sax = { workspace = true }
 rusty_xml-tree = { workspace = true }
 

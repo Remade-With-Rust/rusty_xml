@@ -78,6 +78,7 @@ dependencies = [
 name = "rusty_xml"
 version = "0.10.6"
 dependencies = [
+ "rusty_xml-html",
  "rusty_xml-parser",
  "rusty_xml-reader",
  "rusty_xml-sax",
@@ -117,9 +118,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "rusty_xml-core"
+version = "0.10.6"
+dependencies = [
+ "rusty_xml-tree",
+]
+
+[[package]]
+name = "rusty_xml-html"
+version = "0.10.6"
+dependencies = [
+ "rusty_xml-core",
+ "rusty_xml-tree",
+]
+
+[[package]]
 name = "rusty_xml-parser"
 version = "0.10.6"
 dependencies = [
+ "rusty_xml-core",
  "rusty_xml-sax",
  "rusty_xml-tree",
 ]

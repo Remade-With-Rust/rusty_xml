@@ -128,7 +128,7 @@ What we *do* gate hard, and what those numbers cost nothing:
 - Untrusted input cannot drive unbounded work:
   - **Entity expansion** is bounded as libxml2 bounds it. Past 1,000,000
     bytes, expansion may not exceed 5× the input consumed, for general and
-    parameter entities alike (`XmlParseSettings::max_amplification`).
+    parameter entities alike (`ParseSettings::max_amplification`).
   - **DTD content models** match in one pass, in time linear in the number of
     children, and non-deterministic models are reported with libxml2's
     message.
@@ -143,13 +143,15 @@ What we *do* gate hard, and what those numbers cost nothing:
     not multiply the cost of every element.
   - **HTML nesting** stops at libxml2's cap, 256 levels (2048 under
     `XML_PARSE_HUGE`), so code that walks the tree recursively is safe on any
-    page. `HtmlParseSettings::max_depth` raises or removes it.
-- **Long-running calls can be cancelled.** Parsing, XPath, the validators,
-  C14N and save have `*_interruptible` variants that take an `Interrupt`: an
-  `AtomicBool`, a closure or `NeverInterrupt`. DTD loading, XInclude and the
-  reader take one through `ParseSettings` (`*_with`), which also carries the
-  depth cap and amplification limit for both parsers. A SAX handler can end
-  a parse with `stop_requested`.
+    page. `ParseSettings::max_depth` raises or removes it.
+- **Long-running calls can be cancelled.** Every long call has a `*_with`
+  form taking one `ParseSettings`: both parsers, SAX, DTD loading, XInclude,
+  the reader, XPath, the validators, C14N and save. Its interrupt is an
+  `AtomicBool`, a closure or `NeverInterrupt`; the same settings carry the
+  depth cap and the amplification limit where a call uses them. A push parse
+  takes the interrupt per chunk (`xml_parse_chunk_interruptible`) and its
+  limits from the context. A SAX handler can end a parse with
+  `stop_requested`.
 - A seeded fuzzer (`--bin fuzz`) holds four invariants: no panics, chunked
   parsing equals whole parsing at every chunk size, the XML round trip is a
   fixed point, and the HTML round trip reaches one after a second pass, as
@@ -326,7 +328,9 @@ The workspace mirrors libxml2's headers, not its build:
 ```text
 crates/
   rusty_xml           public facade  ← depend on this
-  rusty_xml-parser    parser.h — well-formed, encodings, push, catalogs, HTML
+  rusty_xml-core      what both parsers share — errors, encodings, option bits
+  rusty_xml-parser    parser.h — well-formed XML, push, SAX, DTDs, XInclude, catalogs
+  rusty_xml-html      HTMLparser.h — HTML 2.15 trees
   rusty_xml-tree      tree.h — arena DOM
   rusty_xml-sax       SAX2.h — recorder + xmllint-debug dump
   rusty_xml-reader    xmlreader.h

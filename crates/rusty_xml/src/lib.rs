@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub use rusty_xml_parser::*;
+pub use rusty_xml_html::*;
 pub use rusty_xml_tree::{
     AttrDecl, AttrDefault, CompactString, ElementDecl, Interrupt, ParseSettings, Walk, InterruptPoll, Interrupted, NeverInterrupt,
     Node, NodeId, NodeKind, XmlDoc, XmlDtd, INTERRUPT_POLL_EVERY,

@@ -1,0 +1,18 @@
+[package]
+name = "rusty_xml-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+description = "Code the rusty_xml XML and HTML parsers share: errors, decoding, option bits"
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+rusty_xml-tree = { workspace = true }
+
+[lints]
+workspace = true

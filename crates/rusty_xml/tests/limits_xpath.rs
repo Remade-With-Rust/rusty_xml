@@ -3,10 +3,11 @@
 //! the step and comparison semantics the #41 review pass checked against
 //! xmllint 2.15.3.
 
+use rusty_xml::ParseSettings;
 use rusty_xml::{
     default_parse_options, xml_read_memory, xml_xpath_cast_to_string, xml_xpath_cmp_nodes,
-    xml_xpath_eval, xml_xpath_eval_interruptible, xml_xpath_order_doc_elems, NeverInterrupt,
-    NodeId, XPathError, XPathObject, XmlDoc, XmlXPathContext, XML_PARSE_HUGE,
+    xml_xpath_eval, xml_xpath_eval_with, xml_xpath_order_doc_elems, NeverInterrupt, NodeId,
+    XPathError, XPathObject, XmlDoc, XmlXPathContext, XML_PARSE_HUGE,
 };
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -150,7 +151,11 @@ fn step_merging_is_linear() {
         ("count(//*//a)", n),
         ("count(//a | //a)", n),
     ] {
-        match xml_xpath_eval_interruptible(e, &ctx, &NeverInterrupt) {
+        match xml_xpath_eval_with(
+            e,
+            &ctx,
+            &ParseSettings::new().with_interrupt(&NeverInterrupt),
+        ) {
             Ok(XPathObject::Number(x)) => assert_eq!(x, want as f64, "{e}"),
             o => panic!("{e} within 10 ops per node: {o:?}"),
         }
@@ -284,7 +289,12 @@ fn op_limit_stops_evaluation() {
     let want = xml_xpath_eval(e, &ctx).unwrap();
     ctx.set_op_limit(1_000);
     assert_eq!(
-        xml_xpath_eval_interruptible(e, &ctx, &NeverInterrupt).unwrap_err(),
+        xml_xpath_eval_with(
+            e,
+            &ctx,
+            &ParseSettings::new().with_interrupt(&NeverInterrupt)
+        )
+        .unwrap_err(),
         XPathError::OpLimitExceeded
     );
     assert_eq!(
@@ -297,7 +307,12 @@ fn op_limit_stops_evaluation() {
     // under changes nothing.
     ctx.set_op_limit(10_000_000);
     for _ in 0..3 {
-        let got = xml_xpath_eval_interruptible(e, &ctx, &NeverInterrupt).unwrap();
+        let got = xml_xpath_eval_with(
+            e,
+            &ctx,
+            &ParseSettings::new().with_interrupt(&NeverInterrupt),
+        )
+        .unwrap();
         assert_eq!(format!("{got:?}"), format!("{want:?}"));
     }
     // translate() is charged as libxml2 charges it.
@@ -320,7 +335,7 @@ fn interrupt_stops_evaluation() {
     let e = "count(//a[count(preceding-sibling::a) >= 0])";
     let fired = AtomicBool::new(true);
     assert_eq!(
-        xml_xpath_eval_interruptible(e, &ctx, &fired).unwrap_err(),
+        xml_xpath_eval_with(e, &ctx, &ParseSettings::new().with_interrupt(&fired)).unwrap_err(),
         XPathError::Interrupted
     );
     // Fires on the third poll: the evaluation was well under way.
@@ -330,18 +345,22 @@ fn interrupt_stops_evaluation() {
         polls.get() >= 3
     };
     assert_eq!(
-        xml_xpath_eval_interruptible(e, &ctx, &later).unwrap_err(),
+        xml_xpath_eval_with(e, &ctx, &ParseSettings::new().with_interrupt(&later)).unwrap_err(),
         XPathError::Interrupted
     );
     assert_eq!(polls.get(), 3);
     // Never fired: the same result as the plain call.
     fired.store(false, Ordering::Relaxed);
-    let a = xml_xpath_eval_interruptible(e, &ctx, &fired).unwrap();
+    let a = xml_xpath_eval_with(e, &ctx, &ParseSettings::new().with_interrupt(&fired)).unwrap();
     let b = xml_xpath_eval(e, &ctx).unwrap();
     assert_eq!(format!("{a:?}"), format!("{b:?}"));
     // Compile errors keep their text.
     assert!(matches!(
-        xml_xpath_eval_interruptible("1 +", &ctx, &NeverInterrupt),
+        xml_xpath_eval_with(
+            "1 +",
+            &ctx,
+            &ParseSettings::new().with_interrupt(&NeverInterrupt)
+        ),
         Err(XPathError::Eval(_))
     ));
 }
@@ -383,4 +402,22 @@ fn translate_is_linear_and_unchanged() {
     let input = "\u{4e00}z".repeat(50_000);
     let e = format!("string-length(translate('{input}', '{from}', ''))");
     assert_eq!(s(&d, &e), "50000");
+}
+
+/// `xml_xpath_eval_with` without an interrupt returns what `xml_xpath_eval`
+/// returns, with its error text in `XPathError::Eval` (#92).
+#[test]
+fn eval_with_no_interrupt_gives_the_plain_result() {
+    let d = flat(50);
+    let ctx = XmlXPathContext::xml_xpath_new_context(&d);
+    let none = ParseSettings::new();
+    for e in ["count(//a)", "//a[3]", "name(//a[2])", "1 div 0", "//a[", "boolean(/r)"] {
+        let plain = xml_xpath_eval(e, &ctx).map(|o| format!("{o:?}"));
+        let with = xml_xpath_eval_with(e, &ctx, &none).map(|o| format!("{o:?}"));
+        match (&plain, &with) {
+            (Ok(a), Ok(b)) => assert_eq!(a, b, "{e}"),
+            (Err(a), Err(XPathError::Eval(b))) => assert_eq!(a, b, "{e}"),
+            _ => panic!("{e}: {plain:?} vs {with:?}"),
+        }
+    }
 }

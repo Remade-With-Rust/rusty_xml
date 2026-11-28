@@ -11,9 +11,10 @@ plumbing lives once; never copy it into one parser.
 |---|---|
 | settings for a long call (interrupt, depth cap, amplification) | `rusty_xml-tree` `settings.rs`: `ParseSettings`, `ParseSettings::depth_cap` |
 | interrupt polling | `rusty_xml-tree` `interrupt.rs`: `InterruptPoll` (the HTML parser calls it on a byte cadence, the XML parser on ticks) |
-| the "interrupted" error, recording a fatal error on a returned tree | `rusty_xml-parser` `error.rs`: `interrupted_error`, `record_fatal` |
-| bytes to UTF-8 (documents, both parsers' declared encodings, external DTDs, XInclude text) | `rusty_xml-parser` `encoding.rs`: `decode_input`, `decode_text` |
-| sizing the node arena (one-shot, push, push told its length, HTML) and shrinking it at the end | `rusty_xml-parser` `arena.rs` |
+| the "interrupted" error, recording a fatal error on a returned tree | `rusty_xml-core` `error.rs`: `interrupted_error`, `record_fatal` |
+| bytes to UTF-8 (documents, both parsers' declared encodings, external DTDs, XInclude text) | `rusty_xml-core` `encoding.rs`: `decode_input`, `decode_text` |
+| sizing the node arena (one-shot, push, push told its length, HTML) and shrinking it at the end | `rusty_xml-core` `arena.rs` |
+| the option bits both parsers read (`XML_PARSE_*`) | `rusty_xml-core` `options.rs` |
 | walking a tree in document order without recursion | `rusty_xml-tree`: `XmlDoc::walk` |
 
 Exceptions, each with a comment at the loop saying why: C14N (`c14n.rs`, a
@@ -23,10 +24,13 @@ walk (`walk_doc_order`, attributes between a node and its children) keeps its
 own loop, measured 17% cheaper than `walk` on the path every XPath sort,
 union and `id()` takes.
 
-Both parsers live in `rusty_xml-parser` (`parse.rs` for XML, `html.rs` for
-HTML; DTDs in `dtd.rs`, XInclude in `xinclude.rs`). Before writing a helper,
-search the workspace for the same job, the other parser first. A constant
-with the same meaning is defined once.
+The XML parser is `rusty_xml-parser` (`parse.rs`; DTDs in `dtd.rs`, XInclude
+in `xinclude.rs`), the HTML parser is `rusty_xml-html` (`html.rs`), and what
+both use is `rusty_xml-core`. Neither parser crate depends on the other, so
+shared code has to move to core, where a diff is by construction a change
+both parsers see (#92). Before writing a helper, search the workspace for the
+same job, the other parser first. A constant with the same meaning is defined
+once.
 
 ## A change on one path is checked on the others
 

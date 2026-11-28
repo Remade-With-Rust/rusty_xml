@@ -6,13 +6,12 @@
 //! Expected outcomes come from the pinned oracle, `xmllint` 2.15.3.
 
 use rusty_xml::{
-    default_parse_options, html_read_memory, html_read_memory_interruptible,
-    html_read_memory_with, HtmlParseSettings, NodeId, NodeKind, XmlDoc,
-    xml_create_push_parser_ctxt, xml_ctxt_is_stopped, xml_ctxt_set_max_amplification,
-    xml_parse_chunk, xml_parse_chunk_interruptible, xml_read_memory, xml_read_memory_interruptible,
-    xml_read_memory_with, xml_sax_parse_memory, xml_sax_parse_memory_interruptible, xml_save_doc,
-    xml_stop_parser, xml_xinclude_process, NeverInterrupt, SaxAttr, SaxHandler, SaxRecorder,
-    XmlError, XmlParseSettings, XML_ERR_ENTITY_LOOP, XML_ERR_RESOURCE_LIMIT, XML_ERR_USER_STOP,
+    default_parse_options, html_read_memory, html_read_memory_with, ParseSettings, NodeId,
+    NodeKind, XmlDoc, xml_create_push_parser_ctxt, xml_ctxt_is_stopped,
+    xml_ctxt_set_max_amplification, xml_parse_chunk, xml_parse_chunk_interruptible,
+    xml_read_memory, xml_read_memory_with, xml_sax_parse_memory, xml_sax_parse_memory_with,
+    xml_save_doc, xml_stop_parser, xml_xinclude_process, NeverInterrupt, SaxAttr, SaxHandler,
+    SaxRecorder, XmlError, XML_ERR_ENTITY_LOOP, XML_ERR_RESOURCE_LIMIT, XML_ERR_USER_STOP,
     XML_PARSE_HUGE, XML_PARSE_RECOVER,
 };
 use std::cell::Cell;
@@ -98,9 +97,9 @@ fn spliced_entity_amplification_is_charged() {
 #[test]
 fn max_amplification_is_settable() {
     let opts = default_parse_options();
-    let lenient = XmlParseSettings::new().with_max_amplification(1_000);
+    let lenient = ParseSettings::new().with_max_amplification(1_000);
     assert_eq!(code(xml_read_memory_with(&flat_bomb(1_000), None, None, opts, &lenient)), 0);
-    let strict = XmlParseSettings::new().with_max_amplification(1);
+    let strict = ParseSettings::new().with_max_amplification(1);
     assert_eq!(
         code(xml_read_memory_with(&flat_bomb(1_000), None, None, opts, &strict)),
         XML_ERR_RESOURCE_LIMIT
@@ -334,19 +333,19 @@ fn uninterrupted_calls_match_the_plain_calls() {
     for opts in [default_parse_options(), default_parse_options() | XML_PARSE_RECOVER] {
         for d in sample_docs() {
             let plain = xml_read_memory(&d, None, None, opts);
-            let polled = xml_read_memory_interruptible(&d, None, None, opts, &never);
+            let polled = xml_read_memory_with(&d, None, None, opts, &ParseSettings::new().with_interrupt(&never));
             assert_eq!(saved(&plain), saved(&polled));
-            let polled = xml_read_memory_interruptible(&d, None, None, opts, &NeverInterrupt);
+            let polled = xml_read_memory_with(&d, None, None, opts, &ParseSettings::new().with_interrupt(&NeverInterrupt));
             assert_eq!(saved(&plain), saved(&polled));
 
             let plain = html_read_memory(&d, None, None, 0);
-            let polled = html_read_memory_interruptible(&d, None, None, 0, &never);
+            let polled = html_read_memory_with(&d, None, None, 0, &ParseSettings::new().with_interrupt(&never));
             assert_eq!(saved(&plain), saved(&polled));
 
             let mut a = SaxRecorder::default();
             let mut b = SaxRecorder::default();
             let ra = xml_sax_parse_memory(&d, opts, &mut a);
-            let rb = xml_sax_parse_memory_interruptible(&d, opts, &mut b, &never);
+            let rb = xml_sax_parse_memory_with(&d, opts, &mut b, &ParseSettings::new().with_interrupt(&never));
             assert_eq!(saved(&ra), saved(&rb));
             assert_eq!(a.events, b.events);
 
@@ -372,10 +371,10 @@ fn interrupt_stops_every_parser() {
     let fired = AtomicBool::new(true);
     let doc = &sample_docs()[4];
     for opts in [default_parse_options(), default_parse_options() | XML_PARSE_RECOVER] {
-        assert_eq!(code(xml_read_memory_interruptible(doc, None, None, opts, &fired)), XML_ERR_USER_STOP);
+        assert_eq!(code(xml_read_memory_with(doc, None, None, opts, &ParseSettings::new().with_interrupt(&fired))), XML_ERR_USER_STOP);
         let mut rec = SaxRecorder::default();
         assert_eq!(
-            code(xml_sax_parse_memory_interruptible(doc, opts, &mut rec, &fired)),
+            code(xml_sax_parse_memory_with(doc, opts, &mut rec, &ParseSettings::new().with_interrupt(&fired))),
             XML_ERR_USER_STOP
         );
         let mut ctxt = xml_create_push_parser_ctxt(&[], None, None, opts);
@@ -384,7 +383,7 @@ fn interrupt_stops_every_parser() {
         assert!(xml_ctxt_is_stopped(&ctxt));
         assert_eq!(xml_parse_chunk(&mut ctxt, &[], 1).unwrap_err().code, XML_ERR_USER_STOP);
     }
-    assert_eq!(code(html_read_memory_interruptible(doc, None, None, 0, &fired)), XML_ERR_USER_STOP);
+    assert_eq!(code(html_read_memory_with(doc, None, None, 0, &ParseSettings::new().with_interrupt(&fired))), XML_ERR_USER_STOP);
 
     // Fires on the third poll: the parse stops long before the 5,000 items.
     for parse in 0..2 {
@@ -394,9 +393,9 @@ fn interrupt_stops_every_parser() {
             polls.get() >= 3
         };
         let r = if parse == 0 {
-            xml_read_memory_interruptible(doc, None, None, default_parse_options(), &third)
+            xml_read_memory_with(doc, None, None, default_parse_options(), &ParseSettings::new().with_interrupt(&third))
         } else {
-            html_read_memory_interruptible(doc, None, None, 0, &third)
+            html_read_memory_with(doc, None, None, 0, &ParseSettings::new().with_interrupt(&third))
         };
         assert_eq!(code(r), XML_ERR_USER_STOP);
         assert_eq!(polls.get(), 3, "no poll after it fired");
@@ -411,7 +410,7 @@ fn interrupt_stops_every_parser() {
     }
     huge.push_str("</r>");
     let t = std::thread::spawn(move || {
-        xml_read_memory_interruptible(huge.as_bytes(), None, None, default_parse_options(), &*f2)
+        xml_read_memory_with(huge.as_bytes(), None, None, default_parse_options(), &ParseSettings::new().with_interrupt(&*f2))
             .map(|d| d.len())
     });
     flag.store(true, Ordering::Relaxed);
@@ -528,7 +527,7 @@ fn namespace_lookup_does_not_walk_the_depth() {
 fn html_end_tags_do_not_scan_a_deep_stack() {
     let n = 200_000;
     let t = std::time::Instant::now();
-    let uncapped = HtmlParseSettings::new().with_max_depth(-1);
+    let uncapped = ParseSettings::new().with_max_depth(-1);
     for tail in ["</i>", "<body>"] {
         let d = format!("<div>{}{}", "<b>".repeat(n), tail.repeat(n));
         let doc = html_read_memory_with(d.as_bytes(), None, None, 0, &uncapped).unwrap();
@@ -719,16 +718,16 @@ fn html_nesting_cap_matches_libxml2() {
 #[test]
 fn html_nesting_cap_is_adjustable() {
     let d = nested_divs(300);
-    let with = |s: HtmlParseSettings| html_read_memory_with(d.as_bytes(), None, None, 0, &s).unwrap();
-    let doc = with(HtmlParseSettings::new());
+    let with = |s: ParseSettings| html_read_memory_with(d.as_bytes(), None, None, 0, &s).unwrap();
+    let doc = with(ParseSettings::new());
     assert_eq!(count_elements(&doc, "div"), 254, "0 keeps libxml2's default");
-    let doc = with(HtmlParseSettings::new().with_max_depth(10));
+    let doc = with(ParseSettings::new().with_max_depth(10));
     assert_eq!(count_elements(&doc, "div"), 8);
     assert!(doc.warnings[0].contains("Excessive depth in document: 10"));
-    let doc = with(HtmlParseSettings::new().with_max_depth(1_000));
+    let doc = with(ParseSettings::new().with_max_depth(1_000));
     assert_eq!(count_elements(&doc, "div"), 300);
     assert!(doc.warnings.is_empty());
-    let doc = with(HtmlParseSettings::new().with_max_depth(-1));
+    let doc = with(ParseSettings::new().with_max_depth(-1));
     assert_eq!(count_elements(&doc, "div"), 300);
     assert_eq!(count_elements(&doc, "p"), 1);
     assert!(doc.warnings.is_empty());
@@ -738,7 +737,7 @@ fn html_nesting_cap_is_adjustable() {
         None,
         None,
         0,
-        &HtmlParseSettings::new().with_max_depth(-1),
+        &ParseSettings::new().with_max_depth(-1),
     )
     .unwrap();
     assert_eq!(xml_save_doc(&plain, 0), xml_save_doc(&uncapped, 0), "under the cap nothing changes");
@@ -750,7 +749,7 @@ fn html_nesting_cap_is_adjustable() {
         None,
         None,
         0,
-        &HtmlParseSettings::new().with_max_depth(1),
+        &ParseSettings::new().with_max_depth(1),
     )
     .unwrap();
     assert_eq!(count_elements(&doc, "html"), 1);
@@ -761,7 +760,7 @@ fn html_nesting_cap_is_adjustable() {
 
     // The interrupt still works alongside a cap.
     let fired = AtomicBool::new(true);
-    let s = HtmlParseSettings::new().with_max_depth(-1).with_interrupt(&fired);
+    let s = ParseSettings::new().with_max_depth(-1).with_interrupt(&fired);
     let err = html_read_memory_with(d.as_bytes(), None, None, 0, &s).unwrap_err();
     assert_eq!(err.code, XML_ERR_USER_STOP);
 }

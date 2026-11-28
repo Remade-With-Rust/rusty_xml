@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-v0.10.6...rusty_xml-v0.11.0) - 2026-11-28
+
+### Added
+
+- [**breaking**] rusty_xml-core and rusty_xml-html split from rusty_xml-parser ([#92](https://github.com/Remade-With-Rust/rusty_xml/pull/92))
+- *(parser)* xml_ctxt_set_max_depth, a nesting cap for push contexts ([#92](https://github.com/Remade-With-Rust/rusty_xml/pull/92))
+- [**breaking**] one settings type on every long call ([#92](https://github.com/Remade-With-Rust/rusty_xml/pull/92))
+
+### Other
+
+- crate README copy matches the root again (install count)
+
 ## [0.10.6](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-v0.10.5...rusty_xml-v0.10.6) - 2026-11-23
 
 ### Other

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-tree-v0.10.6...rusty_xml-tree-v0.11.0) - 2026-11-28
+
+### Added
+
+- [**breaking**] one settings type on every long call ([#92](https://github.com/Remade-With-Rust/rusty_xml/pull/92))
+
 ## [0.10.5](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-tree-v0.10.4...rusty_xml-tree-v0.10.5) - 2026-11-20
 
 ### Fixed

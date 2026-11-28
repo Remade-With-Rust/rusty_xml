@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-cli-v0.10.6...rusty_xml-cli-v0.11.0) - 2026-11-28
+
+### Other
+
+- release v0.11.0
+
 ## [0.10.6](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-cli-v0.10.5...rusty_xml-cli-v0.10.6) - 2026-11-23
 
 ### Other

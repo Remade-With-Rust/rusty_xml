@@ -11,6 +11,8 @@ rust-version.workspace = true
 description = "xmlTextReader pull parser for rusty_xml"
 keywords.workspace = true
 categories.workspace = true
+# Tests stay in the repository; the package carries the crate (#102).
+exclude = ["tests"]
 
 [dependencies]
 rusty_xml-parser = { workspace = true }

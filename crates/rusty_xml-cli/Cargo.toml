@@ -12,6 +12,8 @@ rust-version = "1.88"
 description = "rxmlint — xmllint-shaped CLI for rusty_xml (does not shadow xmllint)"
 keywords.workspace = true
 categories.workspace = true
+# Tests stay in the repository; the package carries the crate (#102).
+exclude = ["tests"]
 
 [[bin]]
 name = "rxmlint"

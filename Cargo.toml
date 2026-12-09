@@ -25,6 +25,7 @@ repository = "https://github.com/Remade-With-Rust/rusty_xml"
 authors = ["Mata Network"]
 homepage = "https://www.mata.network/remade-with-rust"
 rust-version = "1.85"
+readme = "README.md"
 keywords = ["xml", "libxml2", "parser", "xpath"]
 categories = ["parser-implementations", "encoding"]
 

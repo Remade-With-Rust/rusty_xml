@@ -11,13 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- *(reader)* on an attribute, the accessors describe the attribute ([#101](https://github.com/Remade-With-Rust/rusty_xml/pull/101))
+- After `move_to_first_attribute` or `move_to_next_attribute`, the accessors describe the attribute, as libxml2's do: `node_type()` is `Attribute`, `name()`, `local_name()`, `prefix()` and `namespace_uri()` are the attribute's, and `depth()` is one below the element. Only `value()` used to follow the attribute [#101](https://github.com/Remade-With-Rust/rusty_xml/issues/101), [#104](https://github.com/Remade-With-Rust/rusty_xml/pull/104).
 
 ### Other
 
-- every published crate tests its own API (#101, #102)
-- formatting, Clippy and minimum-Rust-version checks ([#99](https://github.com/Remade-With-Rust/rusty_xml/pull/99))
-- one README, packaged by every published crate ([#100](https://github.com/Remade-With-Rust/rusty_xml/pull/100))
+- The crate packages the workspace README (`readme.workspace = true`) instead of a copy, and its tests stay out of the package [#100](https://github.com/Remade-With-Rust/rusty_xml/issues/100), [#102](https://github.com/Remade-With-Rust/rusty_xml/issues/102), [#103](https://github.com/Remade-With-Rust/rusty_xml/pull/103), [#104](https://github.com/Remade-With-Rust/rusty_xml/pull/104).
+- The workspace is formatted with its `rustfmt.toml` and Clippy-clean under `-D warnings`, and CI enforces both [#99](https://github.com/Remade-With-Rust/rusty_xml/issues/99), [#103](https://github.com/Remade-With-Rust/rusty_xml/pull/103).
+- Its own `tests/` now covers its public API [#101](https://github.com/Remade-With-Rust/rusty_xml/issues/101), [#104](https://github.com/Remade-With-Rust/rusty_xml/pull/104).
 
 ## [0.11.0](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-reader-v0.10.6...rusty_xml-reader-v0.11.0) - 2026-11-28
 

@@ -9,16 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.11.2](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-cli-v0.11.1...rusty_xml-cli-v0.11.2) - 2026-12-09
 
-### Fixed
+### Changed
 
-- the workspace's Clippy warnings ([#99](https://github.com/Remade-With-Rust/rusty_xml/pull/99))
+- Needs Rust 1.88, which `rusty_alloc` 2.x requires; the library crates keep 1.85, and CI checks both [#99](https://github.com/Remade-With-Rust/rusty_xml/issues/99), [#103](https://github.com/Remade-With-Rust/rusty_xml/pull/103).
 
 ### Other
 
-- every published crate tests its own API (#101, #102)
-- formatting, Clippy and minimum-Rust-version checks ([#99](https://github.com/Remade-With-Rust/rusty_xml/pull/99))
-- cargo fmt --all ([#99](https://github.com/Remade-With-Rust/rusty_xml/pull/99))
-- one README, packaged by every published crate ([#100](https://github.com/Remade-With-Rust/rusty_xml/pull/100))
+- The crate packages the workspace README (`readme.workspace = true`) instead of a copy, and its tests stay out of the package [#100](https://github.com/Remade-With-Rust/rusty_xml/issues/100), [#102](https://github.com/Remade-With-Rust/rusty_xml/issues/102), [#103](https://github.com/Remade-With-Rust/rusty_xml/pull/103), [#104](https://github.com/Remade-With-Rust/rusty_xml/pull/104).
+- The workspace is formatted with its `rustfmt.toml` and Clippy-clean under `-D warnings`, and CI enforces both [#99](https://github.com/Remade-With-Rust/rusty_xml/issues/99), [#103](https://github.com/Remade-With-Rust/rusty_xml/pull/103).
+- Its own `tests/` now covers its public API [#101](https://github.com/Remade-With-Rust/rusty_xml/issues/101), [#104](https://github.com/Remade-With-Rust/rusty_xml/pull/104).
 
 ## [0.10.6](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-cli-v0.10.5...rusty_xml-cli-v0.10.6) - 2026-11-23
 

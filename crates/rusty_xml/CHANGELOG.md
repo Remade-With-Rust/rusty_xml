@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.2](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-v0.11.1...rusty_xml-v0.11.2) - 2026-12-09
+
+### Fixed
+
+- the workspace's Clippy warnings ([#99](https://github.com/Remade-With-Rust/rusty_xml/pull/99))
+
+### Other
+
+- split gates.rs into gates_<area>.rs ([#102](https://github.com/Remade-With-Rust/rusty_xml/pull/102))
+- formatting, Clippy and minimum-Rust-version checks ([#99](https://github.com/Remade-With-Rust/rusty_xml/pull/99))
+- cargo fmt --all ([#99](https://github.com/Remade-With-Rust/rusty_xml/pull/99))
+- one README, packaged by every published crate ([#100](https://github.com/Remade-With-Rust/rusty_xml/pull/100))
+
 ## [0.11.0](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-v0.10.6...rusty_xml-v0.11.0) - 2026-11-28
 
 ### Breaking changes

@@ -11,9 +11,16 @@ rust-version.workspace = true
 description = "xmlsave + xmlTextWriter for rusty_xml"
 keywords.workspace = true
 categories.workspace = true
+# Tests stay in the repository; the package carries the crate (#102).
+exclude = ["tests"]
 
 [dependencies]
 rusty_xml-tree = { workspace = true }
+
+[dev-dependencies]
+# Path only, so publishing strips it: the tests build their documents with
+# the parser, which does not depend on this crate (#101).
+rusty_xml-parser = { path = "../rusty_xml-parser" }
 
 [lints]
 workspace = true

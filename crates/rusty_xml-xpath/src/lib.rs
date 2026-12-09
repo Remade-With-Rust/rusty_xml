@@ -140,6 +140,13 @@ impl<'a> XmlXPathContext<'a> {
         self.node = node;
     }
 
+    /// `xmlXPathRegisterNs`: bind `prefix` to `href` for name tests.
+    ///
+    /// A prefix that was never registered is not an error here: the name test
+    /// matches nodes written with that literal prefix in the document, so
+    /// `//p:sld` finds `<p:sld>` without registering `p`. libxml2 fails such an
+    /// expression ("Undefined namespace prefix"); a registered prefix matches
+    /// by namespace URI, as in libxml2.
     pub fn register_ns(&mut self, prefix: &str, href: &str) {
         self.ns.push((prefix.to_string(), href.to_string()));
     }

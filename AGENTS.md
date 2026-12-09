@@ -80,9 +80,10 @@ pull request which is right and why.
 ## Where things are
 
 The crate map is in the README, "Architecture". Besides it: tests of public
-behaviour are in `crates/rusty_xml/tests` (`gates.rs` for conformance gates,
-`limits_*.rs` for limits, `entry_gates.rs` for the table over every entry
-point); `docs/plan/` holds the plan and the libxml2 API census; `oracle/PIN`
+behaviour are in `crates/rusty_xml/tests` (`gates_<area>.rs` for conformance
+gates by area, `limits_*.rs` for limits, `entry_gates.rs` for the table over
+every entry point), and each published crate has its own `tests/` for its own
+API; `docs/plan/` holds the plan and the libxml2 API census; `oracle/PIN`
 pins xmllint; `corpora/` holds the inputs. Adding, moving or removing a crate
 updates the README "Architecture" in the same change. There is one README, at
 the root; every published crate packages it (`readme.workspace = true`, #100).

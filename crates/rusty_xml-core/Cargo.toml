@@ -11,6 +11,8 @@ rust-version.workspace = true
 description = "Code the rusty_xml XML and HTML parsers share: errors, decoding, option bits"
 keywords.workspace = true
 categories.workspace = true
+# Tests stay in the repository; the package carries the crate (#102).
+exclude = ["tests"]
 
 [dependencies]
 rusty_xml-tree = { workspace = true }

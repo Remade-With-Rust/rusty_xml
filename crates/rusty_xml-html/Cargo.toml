@@ -11,6 +11,8 @@ rust-version.workspace = true
 description = "HTML parser (libxml2 2.15 HTMLparser.h semantics), no C"
 keywords.workspace = true
 categories.workspace = true
+# Tests stay in the repository; the package carries the crate (#102).
+exclude = ["tests"]
 
 [dependencies]
 rusty_xml-core = { workspace = true }

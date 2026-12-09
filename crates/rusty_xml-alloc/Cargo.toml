@@ -12,6 +12,8 @@ rust-version = "1.88"
 description = "Allocator seam for rusty_xml binaries: pins rusty_alloc. Never used by the published library."
 keywords.workspace = true
 categories.workspace = true
+# Tests stay in the repository; the package carries the crate (#102).
+exclude = ["tests"]
 
 [dependencies]
 rusty_alloc-api = "2.6.0"

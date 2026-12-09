@@ -11,6 +11,8 @@ rust-version.workspace = true
 description = "Arena DOM for rusty_xml (libxml2 tree.h semantics)"
 keywords.workspace = true
 categories.workspace = true
+# Tests stay in the repository; the package carries the crate (#102).
+exclude = ["tests"]
 
 [dependencies]
 # Pinned exactly: a reviewed bump only (#62 security review).

@@ -76,7 +76,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_xml"
-version = "0.11.2"
+version = "0.11.3"
 dependencies = [
  "rusty_xml-html",
  "rusty_xml-parser",
@@ -91,14 +91,14 @@ dependencies = [
 
 [[package]]
 name = "rusty_xml-alloc"
-version = "0.11.2"
+version = "0.11.3"
 dependencies = [
  "rusty_alloc-api",
 ]
 
 [[package]]
 name = "rusty_xml-bench"
-version = "0.11.2"
+version = "0.11.3"
 dependencies = [
  "rusty_xml",
  "rusty_xml-alloc",
@@ -107,11 +107,11 @@ dependencies = [
 
 [[package]]
 name = "rusty_xml-c-abi"
-version = "0.11.2"
+version = "0.11.3"
 
 [[package]]
 name = "rusty_xml-cli"
-version = "0.11.2"
+version = "0.11.3"
 dependencies = [
  "rusty_xml",
  "rusty_xml-alloc",
@@ -119,14 +119,14 @@ dependencies = [
 
 [[package]]
 name = "rusty_xml-core"
-version = "0.11.2"
+version = "0.11.3"
 dependencies = [
  "rusty_xml-tree",
 ]
 
 [[package]]
 name = "rusty_xml-html"
-version = "0.11.2"
+version = "0.11.3"
 dependencies = [
  "rusty_xml-core",
  "rusty_xml-tree",
@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_xml-parser"
-version = "0.11.2"
+version = "0.11.3"
 dependencies = [
  "rusty_xml-core",
  "rusty_xml-sax",
@@ -143,7 +143,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_xml-reader"
-version = "0.11.2"
+version = "0.11.3"
 dependencies = [
  "rusty_xml-parser",
  "rusty_xml-tree",
@@ -151,18 +151,18 @@ dependencies = [
 
 [[package]]
 name = "rusty_xml-sax"
-version = "0.11.2"
+version = "0.11.3"
 
 [[package]]
 name = "rusty_xml-tree"
-version = "0.11.2"
+version = "0.11.3"
 dependencies = [
  "compact_str",
 ]
 
 [[package]]
 name = "rusty_xml-valid"
-version = "0.11.2"
+version = "0.11.3"
 dependencies = [
  "rusty_xml-parser",
  "rusty_xml-tree",
@@ -171,7 +171,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_xml-writer"
-version = "0.11.2"
+version = "0.11.3"
 dependencies = [
  "rusty_xml-parser",
  "rusty_xml-tree",
@@ -179,7 +179,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_xml-xpath"
-version = "0.11.2"
+version = "0.11.3"
 dependencies = [
  "rusty_xml-parser",
  "rusty_xml-tree",

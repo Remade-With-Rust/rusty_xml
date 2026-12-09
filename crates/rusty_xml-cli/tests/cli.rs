@@ -52,3 +52,37 @@ fn the_ci_sample_parses() {
     let (code, _, err) = rxmlint(&["--noout", title], b"");
     assert_eq!(code, 0, "{err}");
 }
+
+/// `--xpath` evaluates as xmllint does: from the document node, and a prefix
+/// nobody registered is an error, even one the document declares. Expected
+/// output is the pinned xmllint 2.15.3's on the same input.
+#[test]
+fn xpath_matches_xmllint() {
+    let doc = b"<r xmlns:p='urn:p'><a/><p:b/></r>";
+    let cases: [(&str, i32, &str, &str); 6] = [
+        ("count(r)", 0, "1\n", ""),
+        ("count(a)", 0, "0\n", ""),
+        ("r/a", 0, "<a/>\n", ""),
+        ("count(//xml:lang)", 0, "0\n", ""),
+        (
+            "count(//x:e)",
+            10,
+            "",
+            "XPath error : Undefined namespace prefix: x\nXPath evaluation failure\n",
+        ),
+        (
+            "count(//p:b)",
+            10,
+            "",
+            "XPath error : Undefined namespace prefix: p\nXPath evaluation failure\n",
+        ),
+    ];
+    for (expr, want_code, want_out, want_err) in cases {
+        let (code, out, err) = rxmlint(&["--xpath", expr, "-"], doc);
+        assert_eq!(
+            (code, out.replace("\r\n", "\n"), err.replace("\r\n", "\n")),
+            (want_code, want_out.to_string(), want_err.to_string()),
+            "{expr}"
+        );
+    }
+}

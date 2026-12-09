@@ -277,7 +277,11 @@ fn main() {
                         eprintln!("bytes={} elements={}", bytes.len(), elems);
                     }
                     if let Some(expr) = &xpath {
-                        let ctx = XmlXPathContext::xml_xpath_new_context(&doc);
+                        // As xmllint evaluates: from the document node, and a
+                        // prefix that was never registered is an error.
+                        let mut ctx = XmlXPathContext::xml_xpath_new_context(&doc);
+                        ctx.xml_xpath_set_context_node(rusty_xml::NodeId::DOCUMENT);
+                        ctx.set_strict_prefixes(true);
                         match xml_xpath_eval(expr, &ctx) {
                             Ok(obj) => {
                                 if !noout {
@@ -295,6 +299,13 @@ fn main() {
                                         }
                                     }
                                 }
+                            }
+                            // xmllint's two lines for an evaluation error; a
+                            // compilation error keeps its one line.
+                            Err(e) if rusty_xml::xml_xpath_compile(expr).is_ok() => {
+                                eprintln!("XPath error : {e}");
+                                eprintln!("XPath evaluation failure");
+                                status = 10;
                             }
                             Err(_) => {
                                 eprintln!("XPath compilation failure");

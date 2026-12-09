@@ -96,3 +96,28 @@ fn the_operation_limit_and_typed_errors() {
         XPathError::Interrupted
     );
 }
+
+/// Strict prefixes: an unregistered prefix fails as in libxml2, a registered
+/// one and `xml` still work, and the default stays lenient.
+#[test]
+fn strict_prefixes_fail_an_unregistered_prefix() {
+    let d = doc("<r xmlns:p='urn:p'><p:f/></r>");
+    let mut ctx = XmlXPathContext::xml_xpath_new_context(&d);
+    assert!(
+        xml_xpath_eval("count(//p:f)", &ctx).is_ok(),
+        "lenient by default"
+    );
+    ctx.set_strict_prefixes(true);
+    let s = ParseSettings::new();
+    assert_eq!(
+        xml_xpath_eval_with("count(//p:f)", &ctx, &s).unwrap_err(),
+        XPathError::Eval("Undefined namespace prefix: p".into())
+    );
+    assert!(
+        xml_xpath_eval("count(//@xml:lang)", &ctx).is_ok(),
+        "xml is always bound"
+    );
+    ctx.register_ns("p", "urn:p");
+    let n = xml_xpath_cast_to_number(&xml_xpath_eval("count(//p:f)", &ctx).unwrap(), &ctx);
+    assert_eq!(n, 1.0);
+}

@@ -113,6 +113,8 @@ pub struct XmlXPathContext<'a> {
     pub size: usize,
     ns: Vec<(String, String)>,
     op_limit: u64,
+    /// [`XmlXPathContext::set_strict_prefixes`].
+    strict_prefixes: bool,
     /// Document-order index, built on first need and kept for the life of
     /// the context: the context borrows the document immutably, so it cannot
     /// change underneath (libxml2's `xmlXPathOrderDocElems`, done lazily).
@@ -130,6 +132,7 @@ impl<'a> XmlXPathContext<'a> {
             size: 1,
             ns: Vec::new(),
             op_limit: 0,
+            strict_prefixes: false,
             index: OnceLock::new(),
         }
     }
@@ -145,10 +148,21 @@ impl<'a> XmlXPathContext<'a> {
     /// A prefix that was never registered is not an error here: the name test
     /// matches nodes written with that literal prefix in the document, so
     /// `//p:sld` finds `<p:sld>` without registering `p`. libxml2 fails such an
-    /// expression ("Undefined namespace prefix"); a registered prefix matches
-    /// by namespace URI, as in libxml2.
+    /// expression ("Undefined namespace prefix"), and so does this context
+    /// after [`XmlXPathContext::set_strict_prefixes`]. A registered prefix
+    /// matches by namespace URI, as in libxml2.
     pub fn register_ns(&mut self, prefix: &str, href: &str) {
         self.ns.push((prefix.to_string(), href.to_string()));
+    }
+
+    /// Fail an expression whose name test uses a prefix that was never
+    /// registered, with libxml2's "Undefined namespace prefix: p", instead of
+    /// matching the literal prefix in the document (see
+    /// [`XmlXPathContext::register_ns`]). Only registered prefixes and `xml`
+    /// are known; the document's own declarations are not, as in libxml2.
+    /// Off by default; `rxmlint --xpath` turns it on, as xmllint behaves.
+    pub fn set_strict_prefixes(&mut self, strict: bool) {
+        self.strict_prefixes = strict;
     }
 
     /// Caps the operations one evaluation may perform; 0, the default, means
@@ -2050,6 +2064,13 @@ fn keep_matching(
     axis: Axis,
 ) -> Result<(), XPathError> {
     let doc = env.doc;
+    if env.ctx.strict_prefixes {
+        if let NodeTest::Name(_, Some(p)) = test {
+            if p != "xml" && !env.ctx.ns.iter().any(|(a, _)| a == p) {
+                return Err(XPathError::Eval(format!("Undefined namespace prefix: {p}")));
+            }
+        }
+    }
     env.charge((out.len() - start) as u64 + 1)?;
     let ns = &env.ctx.ns;
     let mut w = start;

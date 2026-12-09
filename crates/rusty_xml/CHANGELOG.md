@@ -9,9 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.11.3](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-v0.11.2...rusty_xml-v0.11.3) - 2026-12-09
 
-### Fixed
+### Added
 
-- *(cli)* rxmlint --xpath evaluates as xmllint does; strict prefixes ([#101](https://github.com/Remade-With-Rust/rusty_xml/pull/101))
+- Through `rusty_xml-xpath`: `XmlXPathContext::set_strict_prefixes`, libxml2's strict prefix rule as an opt-in. The README says how to evaluate as xmllint does ([#101](https://github.com/Remade-With-Rust/rusty_xml/issues/101), [#106](https://github.com/Remade-With-Rust/rusty_xml/pull/106)).
 
 ## [0.11.2](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-v0.11.1...rusty_xml-v0.11.2) - 2026-12-09
 

@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- *(cli)* rxmlint --xpath evaluates as xmllint does; strict prefixes ([#101](https://github.com/Remade-With-Rust/rusty_xml/pull/101))
+- `rxmlint --xpath` evaluates as xmllint does: from the document node (`count(r)` on `<r/>` is 1, not 0), and an unregistered prefix is an error ("Undefined namespace prefix", exit 10), even one the document declares. Evaluation errors print xmllint's two lines ([#101](https://github.com/Remade-With-Rust/rusty_xml/issues/101), [#106](https://github.com/Remade-With-Rust/rusty_xml/pull/106)).
 
 ## [0.11.2](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-cli-v0.11.1...rusty_xml-cli-v0.11.2) - 2026-12-09
 

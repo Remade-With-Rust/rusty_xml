@@ -173,6 +173,7 @@ dependencies = [
 name = "rusty_xml-writer"
 version = "0.11.1"
 dependencies = [
+ "rusty_xml-parser",
  "rusty_xml-tree",
 ]
 
@@ -180,6 +181,7 @@ dependencies = [
 name = "rusty_xml-xpath"
 version = "0.11.1"
 dependencies = [
+ "rusty_xml-parser",
  "rusty_xml-tree",
 ]
 

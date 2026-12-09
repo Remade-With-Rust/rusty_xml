@@ -219,10 +219,12 @@ or in `Cargo.toml`:
 
 ```toml
 [dependencies]
-rusty_xml = "0.10"
+rusty_xml = "0.11"
 ```
 
-MSRV is **1.85**. The library never sets `#[global_allocator]`.
+MSRV is **1.85** for the library crates, and **1.88** for `rusty_xml-cli` and
+`rusty_xml-alloc`, which `rusty_alloc` 2.x requires; CI checks both. The library
+never sets `#[global_allocator]`.
 
 The published crates (MIT OR Apache-2.0). Each version is the workspace
 `version` that crate's `Cargo.toml` inherits (`version.workspace = true`):

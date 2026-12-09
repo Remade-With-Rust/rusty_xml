@@ -74,17 +74,25 @@ const SAVE_XHTML_EMPTY: i32 = 1 << 28;
 /// Elements that never take an end tag in HTML. C writes `<br>`, not `<br/>`
 /// and not `<br></br>`.
 const VOID_ELEMENTS: &[&str] = &[
-    "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img",
-    "input", "isindex", "keygen", "link", "meta", "param", "source", "track", "wbr",
+    "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input",
+    "isindex", "keygen", "link", "meta", "param", "source", "track", "wbr",
 ];
 
 /// libxml2's `dataMode >= DATA_RAWTEXT` elements, whose text HTMLtree.c
 /// writes unescaped. Escaping it broke the round trip: `if (a<b)` in a
 /// script came back as `a&lt;b`, which the parser keeps verbatim.
 fn is_raw_text(name: &str) -> bool {
-    ["iframe", "noembed", "noframes", "plaintext", "script", "style", "xmp"]
-        .iter()
-        .any(|v| name.eq_ignore_ascii_case(v))
+    [
+        "iframe",
+        "noembed",
+        "noframes",
+        "plaintext",
+        "script",
+        "style",
+        "xmp",
+    ]
+    .iter()
+    .any(|v| name.eq_ignore_ascii_case(v))
 }
 
 /// `htmlIsBooleanAttr`: serialized as the bare name whatever the value.
@@ -228,7 +236,11 @@ fn write_one(
                 // htmlAttrDumpOutput: an attribute with no value, or a boolean
                 // one, is written as the bare name.
                 if (opts & SAVE_AS_HTML) != 0
-                    && (is_boolean_attr(doc.name(a)) || doc.html_bare_attrs.binary_search_by_key(&a.index(), |n| n.index()).is_ok())
+                    && (is_boolean_attr(doc.name(a))
+                        || doc
+                            .html_bare_attrs
+                            .binary_search_by_key(&a.index(), |n| n.index())
+                            .is_ok())
                 {
                     continue;
                 }
@@ -303,7 +315,12 @@ fn write_one(
             if html && doc.parent(id).is_some_and(|p| is_raw_text(doc.name(p))) {
                 out.push_str(doc.content(id));
             } else {
-                out.push_str(&escape_as(doc.content(id), false, doc.encoding.is_none(), html));
+                out.push_str(&escape_as(
+                    doc.content(id),
+                    false,
+                    doc.encoding.is_none(),
+                    html,
+                ));
             }
         }
         // HTML_PRESERVE_NODE: the HTML parser keeps raw text as CDATA, and
@@ -434,7 +451,9 @@ fn save_doc(doc: &XmlDoc, options: i32, mut poll: Poll<'_, '_>) -> Result<Vec<u8
 /// round trip, and it is the difference the corpus records.
 fn write_doctype(doc: &XmlDoc, out: &mut String) {
     let Some(dtd) = doc.dtd.as_ref() else { return };
-    let Some(name) = dtd.name.as_deref() else { return };
+    let Some(name) = dtd.name.as_deref() else {
+        return;
+    };
     out.push_str("<!DOCTYPE ");
     out.push_str(name);
     match (dtd.public_id.as_deref(), dtd.system_id.as_deref()) {
@@ -495,7 +514,14 @@ pub fn xml_doc_dump_memory(doc: &XmlDoc) -> Vec<u8> {
 #[doc(alias = "xmlNodeDump")]
 pub fn xml_node_dump(doc: &XmlDoc, node: NodeId, options: i32) -> Vec<u8> {
     let mut out = String::new();
-    write_node(doc, node, &mut out, options, 0, (options & XML_SAVE_FORMAT) != 0);
+    write_node(
+        doc,
+        node,
+        &mut out,
+        options,
+        0,
+        (options & XML_SAVE_FORMAT) != 0,
+    );
     out.into_bytes()
 }
 
@@ -607,7 +633,11 @@ impl XmlTextWriter {
             self.buf.push('\n');
         }
         if self.indent {
-            let depth = self.stack.iter().filter(|f| f.kind == FrameKind::Element).count();
+            let depth = self
+                .stack
+                .iter()
+                .filter(|f| f.kind == FrameKind::Element)
+                .count();
             for _ in 0..depth {
                 self.buf.push_str(&self.indent_unit);
             }
@@ -638,7 +668,10 @@ impl XmlTextWriter {
     /// `xmlTextWriterWriteAttribute`.
     #[doc(alias = "xmlTextWriterWriteAttribute")]
     pub fn write_attribute(&mut self, name: &str, value: &str) -> Result<(), String> {
-        let top = self.stack.last().ok_or_else(|| "no open element".to_string())?;
+        let top = self
+            .stack
+            .last()
+            .ok_or_else(|| "no open element".to_string())?;
         if top.kind != FrameKind::Element || top.open {
             return Err("attribute after element content".into());
         }
@@ -715,7 +748,10 @@ impl XmlTextWriter {
     /// `xmlTextWriterEndElement`.
     #[doc(alias = "xmlTextWriterEndElement")]
     pub fn end_element(&mut self) -> Result<(), String> {
-        let f = self.stack.pop().ok_or_else(|| "no open element".to_string())?;
+        let f = self
+            .stack
+            .pop()
+            .ok_or_else(|| "no open element".to_string())?;
         if f.kind != FrameKind::Element {
             return Err("end_element on document".into());
         }
@@ -788,7 +824,11 @@ fn push_quoted(out: &mut String, s: &str) {
     }
 }
 
-fn save_html_doc(doc: &XmlDoc, options: i32, mut poll: Poll<'_, '_>) -> Result<Vec<u8>, Interrupted> {
+fn save_html_doc(
+    doc: &XmlDoc,
+    options: i32,
+    mut poll: Poll<'_, '_>,
+) -> Result<Vec<u8>, Interrupted> {
     let mut out = String::new();
     if (options & XML_SAVE_NO_DECL) == 0 {
         out.push_str("<!DOCTYPE ");

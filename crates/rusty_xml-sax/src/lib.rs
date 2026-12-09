@@ -274,11 +274,7 @@ pub fn event_to_xmllint_debug(ev: &SaxEvent, input: &[u8]) -> String {
             s.push_str(")\n");
             s
         }
-        SaxEvent::EndElementNs {
-            local,
-            prefix,
-            uri,
-        } => {
+        SaxEvent::EndElementNs { local, prefix, uri } => {
             if uri.is_none() {
                 format!("SAX.endElementNs({local}, {}, NULL)\n", opt_name(prefix))
             } else {
@@ -290,7 +286,11 @@ pub fn event_to_xmllint_debug(ev: &SaxEvent, input: &[u8]) -> String {
             }
         }
         SaxEvent::Characters { data } => {
-            format!("SAX.characters({}, {})\n", trunc_bytes(data, 30), data.len())
+            format!(
+                "SAX.characters({}, {})\n",
+                trunc_bytes(data, 30),
+                data.len()
+            )
         }
         SaxEvent::CData { data } => {
             format!("SAX.pcdata({}, {})\n", trunc_bytes(data, 20), data.len())

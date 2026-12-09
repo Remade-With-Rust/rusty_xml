@@ -36,7 +36,11 @@ impl Rng {
         x.wrapping_mul(0x2545_F491_4F6C_DD1D)
     }
     fn below(&mut self, n: usize) -> usize {
-        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
+        if n == 0 {
+            0
+        } else {
+            (self.next() % n as u64) as usize
+        }
     }
     fn pick<'a, T>(&mut self, xs: &'a [T]) -> &'a T {
         &xs[self.below(xs.len())]
@@ -48,25 +52,97 @@ impl Rng {
 /// astral-plane characters, CRLF, and the `]]>` / `--` sequences that the
 /// incomplete-construct detector has to reason about.
 const FRAGMENTS: &[&str] = &[
-    "<a>", "</a>", "<b x='1'>", "</b>", "<c/>", "<n:e xmlns:n='u'>", "</n:e>",
-    "text", " ", "\n", "\r\n", "\r", "\t",
-    "<!-- c -->", "<!--", "-->", "--", "<?pi d?>", "<?pi", "?>",
-    "<![CDATA[x]]>", "<![CDATA[", "]]>", "]]", "]",
-    "&amp;", "&#65;", "&#x41;", "&undeclared;", "&", ";", "&#;", "&#x;",
-    "caf\u{e9}", "\u{65e5}\u{672c}", "\u{1F600}", "\u{0}", "\u{FFFF}",
+    "<a>",
+    "</a>",
+    "<b x='1'>",
+    "</b>",
+    "<c/>",
+    "<n:e xmlns:n='u'>",
+    "</n:e>",
+    "text",
+    " ",
+    "\n",
+    "\r\n",
+    "\r",
+    "\t",
+    "<!-- c -->",
+    "<!--",
+    "-->",
+    "--",
+    "<?pi d?>",
+    "<?pi",
+    "?>",
+    "<![CDATA[x]]>",
+    "<![CDATA[",
+    "]]>",
+    "]]",
+    "]",
+    "&amp;",
+    "&#65;",
+    "&#x41;",
+    "&undeclared;",
+    "&",
+    ";",
+    "&#;",
+    "&#x;",
+    "caf\u{e9}",
+    "\u{65e5}\u{672c}",
+    "\u{1F600}",
+    "\u{0}",
+    "\u{FFFF}",
     "<!DOCTYPE d [<!ENTITY e 'v'><!ATTLIST a k CDATA 'dv'>]>",
-    "&e;", "<?xml version='1.0'?>", "<?xml version='1.0' encoding='UTF-8'?>",
-    "xmlns='u'", "=", "'", "\"", "<", ">", "/", "<a", "</", "<!", "<!D",
+    "&e;",
+    "<?xml version='1.0'?>",
+    "<?xml version='1.0' encoding='UTF-8'?>",
+    "xmlns='u'",
+    "=",
+    "'",
+    "\"",
+    "<",
+    ">",
+    "/",
+    "<a",
+    "</",
+    "<!",
+    "<!D",
 ];
 
 /// Text that is legal in content but has to survive escaping and re-parsing.
 const TEXTS: &[&str] = &[
-    "t", "a b", " ", "\n", "\r\n", "\r", "\t\t", "&amp;", "&lt;&gt;", "&#65;",
-    "]]", "] ]>", "--", "caf\u{e9}", "\u{65e5}\u{672c}\u{8a9e}", "\u{1F600}\u{1F1EC}",
-    "&#x1F600;", "  leading", "trailing  ", "&quot;&apos;",
+    "t",
+    "a b",
+    " ",
+    "\n",
+    "\r\n",
+    "\r",
+    "\t\t",
+    "&amp;",
+    "&lt;&gt;",
+    "&#65;",
+    "]]",
+    "] ]>",
+    "--",
+    "caf\u{e9}",
+    "\u{65e5}\u{672c}\u{8a9e}",
+    "\u{1F600}\u{1F1EC}",
+    "&#x1F600;",
+    "  leading",
+    "trailing  ",
+    "&quot;&apos;",
 ];
 const NAMES: &[&str] = &["a", "b", "c", "el", "n:q", "_x", "x-y", "x.y", "\u{e9}l"];
-const ATTVALS: &[&str] = &["1", "", " ", "a b", "&amp;", "<", "\"", "'", "\n", "\u{1F600}"];
+const ATTVALS: &[&str] = &[
+    "1",
+    "",
+    " ",
+    "a b",
+    "&amp;",
+    "<",
+    "\"",
+    "'",
+    "\n",
+    "\u{1F600}",
+];
 
 /// Build a WELL-FORMED document. Garbage finds crashes; only well-formed input
 /// exercises streaming equality and round-trip idempotence, which is where the
@@ -169,7 +245,9 @@ fn generate_soup(r: &mut Rng) -> Vec<u8> {
 }
 
 fn save(d: &[u8], opts: i32, save_opts: i32) -> Option<Vec<u8>> {
-    xml_read_memory(d, None, None, opts).ok().map(|x| xml_save_doc(&x, save_opts))
+    xml_read_memory(d, None, None, opts)
+        .ok()
+        .map(|x| xml_save_doc(&x, save_opts))
 }
 
 /// Feed the document `chunk` bytes at a time and serialize the result.
@@ -181,13 +259,19 @@ fn stream(d: &[u8], chunk: usize, opts: i32) -> Option<Vec<u8>> {
         xml_parse_chunk(&mut c, &d[i..i + n], 0).ok()?;
         i += n;
     }
-    xml_parse_chunk(&mut c, &[], 1).ok().flatten().map(|x| xml_save_doc(&x, 0))
+    xml_parse_chunk(&mut c, &[], 1)
+        .ok()
+        .flatten()
+        .map(|x| xml_save_doc(&x, 0))
 }
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let iters: u64 = a.get(1).and_then(|x| x.parse().ok()).unwrap_or(50_000);
-    let seed: u64 = a.get(2).and_then(|x| x.parse().ok()).unwrap_or(0x9E37_79B9_7F4A_7C15);
+    let seed: u64 = a
+        .get(2)
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(0x9E37_79B9_7F4A_7C15);
     let mut r = Rng(seed);
 
     let opts = default_parse_options();

@@ -2,9 +2,9 @@
 
 use crate::interrupt::{NoPoll, Poll};
 use crate::ValidError;
-use std::rc::Rc;
-use rusty_xml_tree::{InterruptPoll, ParseSettings, NodeId, NodeKind, XmlDoc};
+use rusty_xml_tree::{InterruptPoll, NodeId, NodeKind, ParseSettings, XmlDoc};
 use std::cmp::Ordering;
+use std::rc::Rc;
 
 /// A namespace scope: (prefix, URI) pairs, `""` for the default namespace.
 type Scope = Rc<Vec<(String, String)>>;
@@ -50,7 +50,16 @@ fn c14n<P: Poll>(
 ) -> Result<Vec<u8>, ValidError> {
     poll.check()?;
     let mut out = String::new();
-    emit_node(doc, NodeId::DOCUMENT, exclusive, with_comments, &[], &[], &mut out, poll)?;
+    emit_node(
+        doc,
+        NodeId::DOCUMENT,
+        exclusive,
+        with_comments,
+        &[],
+        &[],
+        &mut out,
+        poll,
+    )?;
     Ok(out.into_bytes())
 }
 
@@ -113,7 +122,16 @@ fn emit_node<P: Poll>(
                 match doc.kind(*kid) {
                     NodeKind::Element => {
                         before_element = false;
-                        emit_node(doc, *kid, exclusive, with_comments, vis_prefixes, rendered, out, poll)?;
+                        emit_node(
+                            doc,
+                            *kid,
+                            exclusive,
+                            with_comments,
+                            vis_prefixes,
+                            rendered,
+                            out,
+                            poll,
+                        )?;
                         after_element = true;
                     }
                     NodeKind::Pi => {
@@ -140,9 +158,16 @@ fn emit_node<P: Poll>(
                 }
             }
         }
-        NodeKind::Element => {
-            emit_element(doc, id, exclusive, with_comments, vis_prefixes, rendered, out, poll)?
-        }
+        NodeKind::Element => emit_element(
+            doc,
+            id,
+            exclusive,
+            with_comments,
+            vis_prefixes,
+            rendered,
+            out,
+            poll,
+        )?,
         NodeKind::Text => out.push_str(&escape_text(doc.content(id))),
         NodeKind::CData => out.push_str(&escape_text(doc.content(id))),
         NodeKind::Pi => emit_pi(doc, id, out),
@@ -200,9 +225,7 @@ fn emit_element<P: Poll>(
             // needed a frame; emit them where they stand.
             Step::Inline(id) => {
                 match doc.kind(id) {
-                    NodeKind::Text | NodeKind::CData => {
-                        out.push_str(&escape_text(doc.content(id)))
-                    }
+                    NodeKind::Text | NodeKind::CData => out.push_str(&escape_text(doc.content(id))),
                     NodeKind::Pi => emit_pi(doc, id, out),
                     NodeKind::Comment if with_comments => emit_comment(doc, id, out),
                     _ => {}
@@ -330,27 +353,32 @@ fn namespaces_to_emit(
     scope: &[(String, String)],
 ) -> Vec<(String, String)> {
     let mut map: Vec<(String, String)> = Vec::new();
-    map.extend(scope.iter().filter(|(pre, href)| {
-        if pre == "xml" && href == XML_NS {
-            return false;
-        }
-        if exclusive {
-            if !visibly_used(doc, id, pre, vis_prefixes) {
-                return false;
-            }
-            if pre.is_empty() && href.is_empty() {
-                return rendered.iter().any(|(p, h)| p.is_empty() && !h.is_empty());
-            }
-            return !rendered.iter().any(|(p, h)| p == pre && h == href);
-        }
-        if rendered.iter().any(|(p, h)| p == pre && h == href) {
-            return false;
-        }
-        if pre.is_empty() && href.is_empty() {
-            return rendered.iter().any(|(p, h)| p.is_empty() && !h.is_empty());
-        }
-        true
-    }).cloned());
+    map.extend(
+        scope
+            .iter()
+            .filter(|(pre, href)| {
+                if pre == "xml" && href == XML_NS {
+                    return false;
+                }
+                if exclusive {
+                    if !visibly_used(doc, id, pre, vis_prefixes) {
+                        return false;
+                    }
+                    if pre.is_empty() && href.is_empty() {
+                        return rendered.iter().any(|(p, h)| p.is_empty() && !h.is_empty());
+                    }
+                    return !rendered.iter().any(|(p, h)| p == pre && h == href);
+                }
+                if rendered.iter().any(|(p, h)| p == pre && h == href) {
+                    return false;
+                }
+                if pre.is_empty() && href.is_empty() {
+                    return rendered.iter().any(|(p, h)| p.is_empty() && !h.is_empty());
+                }
+                true
+            })
+            .cloned(),
+    );
     map
 }
 

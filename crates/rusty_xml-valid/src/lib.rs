@@ -6,13 +6,13 @@ mod c14n;
 mod content;
 mod interrupt;
 mod rng;
-mod xsd;
 mod schematron;
+mod xsd;
 
 use content::ContentModel;
 use interrupt::{NoPoll, Poll};
-use rusty_xml_tree::{ParseSettings, 
-    AttrDecl, AttrDefault, ElementDecl, InterruptPoll, NodeId, NodeKind, Walk,
+use rusty_xml_tree::{
+    AttrDecl, AttrDefault, ElementDecl, InterruptPoll, NodeId, NodeKind, ParseSettings, Walk,
     XmlDoc, XmlDtd,
 };
 use std::collections::HashMap;
@@ -20,8 +20,8 @@ use std::collections::HashMap;
 pub use c14n::*;
 pub use interrupt::ValidError;
 pub use rng::*;
-pub use xsd::*;
 pub use schematron::*;
+pub use xsd::*;
 
 /// `xmlValidateDocument` against the document's attached DTD.
 #[doc(alias = "xmlValidateDocument")]
@@ -114,7 +114,10 @@ fn check_declarations(doc: &XmlDoc, dtd: &XmlDtd) -> Result<NodeId, String> {
         // The DOCTYPE names a QName, so `<!DOCTYPE xml:foo>` must be compared
         // against `xml:foo` and not against the local part alone.
         if doc.qname(root) != *n {
-            return Err(format!("root element {} does not match DOCTYPE {n}", doc.qname(root)));
+            return Err(format!(
+                "root element {} does not match DOCTYPE {n}",
+                doc.qname(root)
+            ));
         }
     }
     // Constraints on the DECLARATIONS themselves, before any instance of them
@@ -178,9 +181,7 @@ fn check_declarations(doc: &XmlDoc, dtd: &XmlDtd) -> Result<NodeId, String> {
         // "ID Attribute Default": an ID attribute must be #IMPLIED or
         // #REQUIRED -- it cannot carry a default value, since two elements
         // taking the default would share an ID.
-        if ad.att_type == "ID"
-            && matches!(ad.default, AttrDefault::Value | AttrDefault::Fixed)
-        {
+        if ad.att_type == "ID" && matches!(ad.default, AttrDefault::Value | AttrDefault::Fixed) {
             return Err(format!(
                 "ID attribute {aname} of {elem} is not valid, must be #IMPLIED or #REQUIRED"
             ));
@@ -201,21 +202,21 @@ fn check_declarations(doc: &XmlDoc, dtd: &XmlDtd) -> Result<NodeId, String> {
         let ok = match ad.att_type.as_str() {
             "ID" | "IDREF" | "ENTITY" => is_name(def),
             "IDREFS" | "ENTITIES" => {
-                def.split_space().next().is_some()
-                    && def.split_space().all(is_name)
+                def.split_space().next().is_some() && def.split_space().all(is_name)
             }
             "NMTOKEN" => is_nmtoken(def),
-            "NMTOKENS" => {
-                def.split_space().next().is_some()
-                    && def.split_space().all(is_nmtoken)
-            }
+            "NMTOKENS" => def.split_space().next().is_some() && def.split_space().all(is_nmtoken),
             _ => true,
         };
         if !ok {
-            return Err(format!("invalid default value for attribute {aname} of {elem}"));
+            return Err(format!(
+                "invalid default value for attribute {aname} of {elem}"
+            ));
         }
         if !ad.enumerated.is_empty() && !ad.enumerated.iter().any(|e| e == def) {
-            return Err(format!("invalid default value for attribute {aname} of {elem}"));
+            return Err(format!(
+                "invalid default value for attribute {aname} of {elem}"
+            ));
         }
     }
     Ok(root)
@@ -323,9 +324,7 @@ fn validate_element(
                 // An entity reference is content even when it expands to
                 // nothing: `<foo>&empty;</foo>` leaves no node behind, so the
                 // child list alone cannot see it.
-                if doc.first_child(id).is_some()
-                    || doc.elements_with_entity_refs.contains(&id)
-                {
+                if doc.first_child(id).is_some() || doc.elements_with_entity_refs.contains(&id) {
                     return Err(format!("element {name} must be EMPTY"));
                 }
             }
@@ -484,9 +483,7 @@ fn validate_element(
                     }
                 }
                 "NMTOKENS" => {
-                    if v.split_space().next().is_none()
-                        || !v.split_space().all(is_nmtoken)
-                    {
+                    if v.split_space().next().is_none() || !v.split_space().all(is_nmtoken) {
                         return Err(format!(
                             "Syntax of value for attribute {aname} of {name} is not valid"
                         ));
@@ -523,7 +520,11 @@ fn validate_element(
             None => "xmlns".to_string(),
         };
         match dtd.attributes.get(&(name.clone(), q.clone())) {
-            None => return Err(format!("No declaration for attribute {q} of element {name}")),
+            None => {
+                return Err(format!(
+                    "No declaration for attribute {q} of element {name}"
+                ))
+            }
             Some(ad) => {
                 if ad.default == AttrDefault::Fixed {
                     if let Some(fix) = ad.default_value.as_deref() {
@@ -542,7 +543,9 @@ fn validate_element(
         while let Some(x) = a {
             let q = doc.qname(x);
             if !dtd.attributes.contains_key(&(name.clone(), q.clone())) {
-                return Err(format!("No declaration for attribute {q} of element {name}"));
+                return Err(format!(
+                    "No declaration for attribute {q} of element {name}"
+                ));
             }
             a = doc.next_sibling(x);
         }

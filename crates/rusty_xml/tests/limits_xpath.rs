@@ -411,7 +411,14 @@ fn eval_with_no_interrupt_gives_the_plain_result() {
     let d = flat(50);
     let ctx = XmlXPathContext::xml_xpath_new_context(&d);
     let none = ParseSettings::new();
-    for e in ["count(//a)", "//a[3]", "name(//a[2])", "1 div 0", "//a[", "boolean(/r)"] {
+    for e in [
+        "count(//a)",
+        "//a[3]",
+        "name(//a[2])",
+        "1 div 0",
+        "//a[",
+        "boolean(/r)",
+    ] {
         let plain = xml_xpath_eval(e, &ctx).map(|o| format!("{o:?}"));
         let with = xml_xpath_eval_with(e, &ctx, &none).map(|o| format!("{o:?}"));
         match (&plain, &with) {

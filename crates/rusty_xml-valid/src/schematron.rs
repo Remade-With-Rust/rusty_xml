@@ -3,10 +3,10 @@
 use crate::interrupt::{NoPoll, Poll, PollWith};
 use crate::ValidError;
 use rusty_xml_parser::{default_parse_options, xml_read_memory};
-use rusty_xml_tree::{Interrupt, ParseSettings, NodeId, NodeKind, Walk, XmlDoc};
+use rusty_xml_tree::{Interrupt, NodeId, NodeKind, ParseSettings, Walk, XmlDoc};
 use rusty_xml_xpath::{
-    xml_xpath_cast_to_boolean, xml_xpath_eval, xml_xpath_eval_with, XPathError,
-    XPathObject, XmlXPathContext,
+    xml_xpath_cast_to_boolean, xml_xpath_eval, xml_xpath_eval_with, XPathError, XPathObject,
+    XmlXPathContext,
 };
 
 const SCH: &[&str] = &[
@@ -38,10 +38,17 @@ pub fn xml_schematron_validate_doc_with(
 
 fn schematron_validate<P: Poll>(sch: &[u8], doc: &XmlDoc, poll: &mut P) -> Result<(), ValidError> {
     poll.check()?;
-    let sdoc = xml_read_memory(sch, None, None, default_parse_options()).map_err(|e| e.to_string())?;
+    let sdoc =
+        xml_read_memory(sch, None, None, default_parse_options()).map_err(|e| e.to_string())?;
     poll.check()?;
     let mut errors = Vec::new();
-    walk_schema(&sdoc, sdoc.xml_doc_get_root_element(), doc, &mut errors, poll)?;
+    walk_schema(
+        &sdoc,
+        sdoc.xml_doc_get_root_element(),
+        doc,
+        &mut errors,
+        poll,
+    )?;
     if errors.is_empty() {
         Ok(())
     } else {

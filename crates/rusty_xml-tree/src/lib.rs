@@ -188,8 +188,6 @@ const ATOM_SCAN_MAX: usize = 16;
 /// bytes; past it the arena grows as it fills.
 const MAX_ARENA_BYTES: usize = 32 << 20;
 
-
-
 #[derive(Clone, Debug)]
 pub struct Node {
     pub kind: NodeKind,
@@ -607,7 +605,10 @@ impl XmlDoc {
         // Caching every appended element made a second root -- which HTML
         // content after `</html>` creates, as in libxml2 -- take the root
         // over. Only fill an empty cache, and fill it with the first element.
-        if parent == NodeId::DOCUMENT && self.root.is_none() && self.kind(child) == NodeKind::Element {
+        if parent == NodeId::DOCUMENT
+            && self.root.is_none()
+            && self.kind(child) == NodeKind::Element
+        {
             self.root = self.xml_doc_get_root_element();
         }
     }
@@ -711,7 +712,13 @@ impl XmlDoc {
         id
     }
 
-    pub fn add_attr(&mut self, elem: NodeId, name: &str, prefix: Option<&str>, value: &str) -> NodeId {
+    pub fn add_attr(
+        &mut self,
+        elem: NodeId,
+        name: &str,
+        prefix: Option<&str>,
+        value: &str,
+    ) -> NodeId {
         let id = self.alloc(NodeKind::Attribute, name);
         self.set_prefix(id, prefix);
         self.node_mut(id).content = CompactString::from(value);
@@ -809,9 +816,11 @@ impl XmlDoc {
     #[doc(alias = "xmlNodeGetContent")]
     pub fn xml_node_get_content(&self, id: NodeId) -> String {
         match self.kind(id) {
-            NodeKind::Text | NodeKind::CData | NodeKind::Comment | NodeKind::Pi | NodeKind::Attribute => {
-                self.content(id).to_string()
-            }
+            NodeKind::Text
+            | NodeKind::CData
+            | NodeKind::Comment
+            | NodeKind::Pi
+            | NodeKind::Attribute => self.content(id).to_string(),
             _ => {
                 let mut out = String::new();
                 self.collect_text(id, &mut out);
@@ -900,7 +909,11 @@ impl XmlDoc {
     #[doc(alias = "xmlNodeSetContent")]
     pub fn xml_node_set_content(&mut self, id: NodeId, content: &str) {
         match self.kind(id) {
-            NodeKind::Text | NodeKind::CData | NodeKind::Comment | NodeKind::Pi | NodeKind::Attribute => {
+            NodeKind::Text
+            | NodeKind::CData
+            | NodeKind::Comment
+            | NodeKind::Pi
+            | NodeKind::Attribute => {
                 self.node_mut(id).content = CompactString::from(content);
             }
             _ => {
@@ -923,9 +936,10 @@ impl XmlDoc {
     #[doc(alias = "xmlIsBlankNode")]
     pub fn xml_is_blank_node(&self, id: NodeId) -> bool {
         match self.kind(id) {
-            NodeKind::Text | NodeKind::CData => self.content(id).chars().all(|c| {
-                c == ' ' || c == '\t' || c == '\n' || c == '\r'
-            }),
+            NodeKind::Text | NodeKind::CData => self
+                .content(id)
+                .chars()
+                .all(|c| c == ' ' || c == '\t' || c == '\n' || c == '\r'),
             _ => false,
         }
     }
@@ -1041,12 +1055,7 @@ impl XmlDoc {
     ///
     /// Iterative, like every other traversal here: the replacement is
     /// attacker-supplied and may be arbitrarily deep.
-    pub fn xml_copy_children_from(
-        &mut self,
-        src: &XmlDoc,
-        src_parent: NodeId,
-        dst_parent: NodeId,
-    ) {
+    pub fn xml_copy_children_from(&mut self, src: &XmlDoc, src_parent: NodeId, dst_parent: NodeId) {
         // (source node, destination parent), pushed so they pop in order.
         let mut stack: Vec<(NodeId, NodeId)> = Vec::new();
         let mut c = src.last_child(src_parent);
@@ -1134,8 +1143,20 @@ mod layout {
         doc.push_ns_def(a, None, "u0".into()); // out of creation order
         doc.push_ns_def(b, Some("q".into()), "u2".into());
         doc.push_ns_def(a, Some("r".into()), "u3".into());
-        assert_eq!(doc.ns_defs(a), &[(None, "u0".to_string()), (Some("r".to_string()), "u3".to_string())]);
-        assert_eq!(doc.ns_defs(b), &[(Some("p".to_string()), "u1".to_string()), (Some("q".to_string()), "u2".to_string())]);
+        assert_eq!(
+            doc.ns_defs(a),
+            &[
+                (None, "u0".to_string()),
+                (Some("r".to_string()), "u3".to_string())
+            ]
+        );
+        assert_eq!(
+            doc.ns_defs(b),
+            &[
+                (Some("p".to_string()), "u1".to_string()),
+                (Some("q".to_string()), "u2".to_string())
+            ]
+        );
         assert!(doc.ns_defs(NodeId::DOCUMENT).is_empty());
     }
 }

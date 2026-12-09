@@ -1,7 +1,9 @@
 //! DTD subset parser (internal + caller-supplied external). No network.
 
-use rusty_xml_tree::{AttrDecl, AttrDefault, ElementDecl, Interrupt, InterruptPoll, ParseSettings, XmlDtd};
 use rusty_xml_core::{interrupted_error, XmlError};
+use rusty_xml_tree::{
+    AttrDecl, AttrDefault, ElementDecl, Interrupt, InterruptPoll, ParseSettings, XmlDtd,
+};
 
 /// `xmlParseDTD` — parse a DTD from memory (caller already loaded the bytes).
 ///
@@ -35,7 +37,13 @@ pub fn xml_parse_dtd_with(
     let hint = text_decl_encoding(buffer);
     let text = rusty_xml_core::decode_text(buffer, hint.as_deref(), settings.interrupt)?;
     let body = skip_text_decl(&text)?;
-    let mut dtd = parse_subset(body, false, false, settings.max_amplification, settings.interrupt)?;
+    let mut dtd = parse_subset(
+        body,
+        false,
+        false,
+        settings.max_amplification,
+        settings.interrupt,
+    )?;
     dtd.public_id = public_id.map(str::to_string);
     dtd.system_id = system_id.map(str::to_string);
     Ok(dtd)
@@ -84,16 +92,33 @@ fn skip_text_decl(text: &str) -> Result<&str, XmlError> {
     let mut rest = text[5..end].trim_start();
     if let Some(r) = rest.strip_prefix("version") {
         let r = r.trim_start().strip_prefix('=').map(str::trim_start);
-        let q = r.and_then(|r| r.chars().next()).filter(|&c| c == '"' || c == '\'');
+        let q = r
+            .and_then(|r| r.chars().next())
+            .filter(|&c| c == '"' || c == '\'');
         let (Some(r), Some(q)) = (r, q) else {
-            return Err(XmlError::new(rusty_xml_core::XML_ERR_XMLDECL_NOT_FINISHED, "Malformed version in text declaration", 1, 0));
+            return Err(XmlError::new(
+                rusty_xml_core::XML_ERR_XMLDECL_NOT_FINISHED,
+                "Malformed version in text declaration",
+                1,
+                0,
+            ));
         };
         let Some(close) = r[1..].find(q) else {
-            return Err(XmlError::new(rusty_xml_core::XML_ERR_XMLDECL_NOT_FINISHED, "Malformed version in text declaration", 1, 0));
+            return Err(XmlError::new(
+                rusty_xml_core::XML_ERR_XMLDECL_NOT_FINISHED,
+                "Malformed version in text declaration",
+                1,
+                0,
+            ));
         };
         let after = &r[1 + close + 1..];
         if !after.starts_with([' ', '\t', '\r', '\n']) {
-            return Err(XmlError::new(rusty_xml_core::XML_ERR_SPACE_REQUIRED, "Space needed here", 1, 0));
+            return Err(XmlError::new(
+                rusty_xml_core::XML_ERR_SPACE_REQUIRED,
+                "Space needed here",
+                1,
+                0,
+            ));
         }
         rest = after.trim_start();
     }
@@ -105,11 +130,20 @@ fn skip_text_decl(text: &str) -> Result<&str, XmlError> {
             0,
         ));
     };
-    let r = r.trim_start().strip_prefix('=').map(str::trim_start).unwrap_or("");
+    let r = r
+        .trim_start()
+        .strip_prefix('=')
+        .map(str::trim_start)
+        .unwrap_or("");
     let q = r.chars().next().filter(|&c| c == '"' || c == '\'');
     let close = q.and_then(|q| r[1..].find(q));
     let Some(close) = close else {
-        return Err(XmlError::new(rusty_xml_core::XML_ERR_ENCODING_NAME, "Invalid XML encoding name", 1, 0));
+        return Err(XmlError::new(
+            rusty_xml_core::XML_ERR_ENCODING_NAME,
+            "Invalid XML encoding name",
+            1,
+            0,
+        ));
     };
     // Anything after the encoding but whitespace (a `standalone`, say) is
     // not part of a text declaration.
@@ -126,7 +160,13 @@ fn skip_text_decl(text: &str) -> Result<&str, XmlError> {
 
 /// Parse a DTD internal/external subset into declarations.
 pub fn parse_dtd_subset(src: &str, old10: bool) -> Result<XmlDtd, XmlError> {
-    parse_subset(src, true, old10, crate::parse::XML_MAX_AMPLIFICATION_DEFAULT, None)
+    parse_subset(
+        src,
+        true,
+        old10,
+        crate::parse::XML_MAX_AMPLIFICATION_DEFAULT,
+        None,
+    )
 }
 
 /// [`parse_dtd_subset`] with the parse's entity amplification factor and
@@ -143,7 +183,13 @@ pub(crate) fn parse_dtd_subset_ampl(
 /// Parse an external subset, where conditional sections are legal and a
 /// parameter entity may supply part of a declaration.
 pub fn parse_external_subset(src: &str, old10: bool) -> Result<XmlDtd, XmlError> {
-    parse_subset(src, false, old10, crate::parse::XML_MAX_AMPLIFICATION_DEFAULT, None)
+    parse_subset(
+        src,
+        false,
+        old10,
+        crate::parse::XML_MAX_AMPLIFICATION_DEFAULT,
+        None,
+    )
 }
 
 fn parse_subset(
@@ -182,9 +228,10 @@ fn parse_subset(
     // incomplete, which changes "Entity Declared" from a well-formedness
     // constraint into a validity one.
     dtd.has_parameter_entity_refs = expanded != *resolved
-        || src.chars().zip(src.chars().skip(1)).any(|(a, b)| {
-            a == '%' && crate::chvalid::xml_is_name_start_char(b as u32, false)
-        });
+        || src
+            .chars()
+            .zip(src.chars().skip(1))
+            .any(|(a, b)| a == '%' && crate::chvalid::xml_is_name_start_char(b as u32, false));
     check_entity_graph(&dtd)?;
     Ok(dtd)
 }
@@ -304,7 +351,11 @@ fn harvest_pe(
                     i += 1;
                 }
                 let start = i;
-                while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'"' && bytes[i] != b'\'' {
+                while i < bytes.len()
+                    && !bytes[i].is_ascii_whitespace()
+                    && bytes[i] != b'"'
+                    && bytes[i] != b'\''
+                {
                     i += 1;
                 }
                 let name = src[start..i].to_string();
@@ -487,7 +538,11 @@ fn resolve_conditional(src: &str) -> Result<String, XmlError> {
                 j += 1;
             }
             if b.get(j) != Some(&b'[') {
-                return Err(err(XML_ERR_CONDSEC_INVALID, "XML conditional section '[' expected", at));
+                return Err(err(
+                    XML_ERR_CONDSEC_INVALID,
+                    "XML conditional section '[' expected",
+                    at,
+                ));
             }
             j += 1;
             if keyword == "INCLUDE" {
@@ -497,7 +552,11 @@ fn resolve_conditional(src: &str) -> Result<String, XmlError> {
                 let mut depth = 0usize;
                 loop {
                     if j >= b.len() {
-                        return Err(err(XML_ERR_CONDSEC_NOT_FINISHED, "XML conditional section not closed", at));
+                        return Err(err(
+                            XML_ERR_CONDSEC_NOT_FINISHED,
+                            "XML conditional section not closed",
+                            at,
+                        ));
                     }
                     if b[j..].starts_with(b"<![") {
                         depth += 1;
@@ -519,7 +578,11 @@ fn resolve_conditional(src: &str) -> Result<String, XmlError> {
         }
         if rest.starts_with(b"]]>") {
             if open.pop().is_none() {
-                return Err(err(XML_ERR_EXT_SUBSET_NOT_FINISHED, "Content error in the external subset", i));
+                return Err(err(
+                    XML_ERR_EXT_SUBSET_NOT_FINISHED,
+                    "Content error in the external subset",
+                    i,
+                ));
             }
             out.push_str(&src[copied..i]);
             i += 3;
@@ -547,7 +610,11 @@ fn resolve_conditional(src: &str) -> Result<String, XmlError> {
         i += 1;
     }
     if let Some(&at) = open.last() {
-        return Err(err(XML_ERR_EXT_SUBSET_NOT_FINISHED, "Content error in the external subset", at));
+        return Err(err(
+            XML_ERR_EXT_SUBSET_NOT_FINISHED,
+            "Content error in the external subset",
+            at,
+        ));
     }
     out.push_str(&src[copied..]);
     Ok(out)
@@ -555,17 +622,25 @@ fn resolve_conditional(src: &str) -> Result<String, XmlError> {
 
 /// Record `<!ENTITY % name "value">` for keyword lookups, first one binding.
 fn record_pe_decl(decl: &str, pes: &mut std::collections::HashMap<String, String>) {
-    let Some(rest) = decl.strip_prefix("<!ENTITY") else { return };
+    let Some(rest) = decl.strip_prefix("<!ENTITY") else {
+        return;
+    };
     let rest = rest.trim_start();
-    let Some(rest) = rest.strip_prefix('%') else { return };
+    let Some(rest) = rest.strip_prefix('%') else {
+        return;
+    };
     let rest = rest.trim_start();
     let name_end = rest
         .find(|c: char| c.is_ascii_whitespace() || c == '"' || c == '\'')
         .unwrap_or(rest.len());
     let (name, rest) = rest.split_at(name_end);
     let rest = rest.trim_start();
-    let Some(q) = rest.chars().next().filter(|&c| c == '"' || c == '\'') else { return };
-    let Some(close) = rest[1..].find(q) else { return };
+    let Some(q) = rest.chars().next().filter(|&c| c == '"' || c == '\'') else {
+        return;
+    };
+    let Some(close) = rest[1..].find(q) else {
+        return;
+    };
     if let Ok(v) = decode_charrefs(&rest[1..1 + close]) {
         pes.entry(name.to_string()).or_insert(v);
     }
@@ -575,10 +650,14 @@ fn record_pe_decl(decl: &str, pes: &mut std::collections::HashMap<String, String
 /// other recorded entities expanded (a few levels, a short result: a keyword
 /// is one word), then trimmed.
 fn keyword_value(name: &str, pes: &std::collections::HashMap<String, String>) -> String {
-    let Some(mut v) = pes.get(name).cloned() else { return String::new() };
+    let Some(mut v) = pes.get(name).cloned() else {
+        return String::new();
+    };
     for _ in 0..8 {
         let Some(at) = v.find('%') else { break };
-        let Some((n, end)) = pe_ref_at(&v, at) else { break };
+        let Some((n, end)) = pe_ref_at(&v, at) else {
+            break;
+        };
         let Some(sub) = pes.get(n) else { break };
         if v.len() + sub.len() > 256 {
             break;
@@ -756,7 +835,11 @@ struct Cur<'s> {
 
 impl<'s> Cur<'s> {
     fn new(s: &'s str) -> Self {
-        Cur { s, pos: 0, next: s.chars().next() }
+        Cur {
+            s,
+            pos: 0,
+            next: s.chars().next(),
+        }
     }
 
     fn peek(&self) -> Option<&char> {
@@ -904,9 +987,9 @@ impl<'a> DtdParser<'a> {
                         .next()
                         .is_none_or(|c| c.is_whitespace() || c == '?');
                 if is_xml_decl {
-                    return Err(self.err(
-                        "XML declaration allowed only at the start of the document",
-                    ));
+                    return Err(
+                        self.err("XML declaration allowed only at the start of the document")
+                    );
                 }
                 // A PI inside the subset was skipped without a glance at its
                 // target. That is where the suite puts its illegal-name cases
@@ -1066,9 +1149,7 @@ impl<'a> DtdParser<'a> {
             if let Some(e) = self.rest().find(q) {
                 let s = decode_charrefs(&self.rest()[..e]).map_err(|m| self.err(m))?;
                 self.bump(e + 1);
-                if let Some(bad) =
-                    s.chars().find(|c| !crate::chvalid::xml_is_char(*c as u32))
-                {
+                if let Some(bad) = s.chars().find(|c| !crate::chvalid::xml_is_char(*c as u32)) {
                     return Err(XmlError::new(
                         rusty_xml_core::XML_ERR_INVALID_CHAR,
                         format!("invalid character 0x{:X} in entity value", bad as u32),
@@ -1117,7 +1198,9 @@ impl<'a> DtdParser<'a> {
             if mixed {
                 let mut names = Vec::new();
                 for part in spec.split('|') {
-                    let t = part.trim().trim_matches(|c: char| c == '(' || c == ')' || c == '*');
+                    let t = part
+                        .trim()
+                        .trim_matches(|c: char| c == '(' || c == ')' || c == '*');
                     if t != "#PCDATA" && !t.is_empty() {
                         names.push(t.to_string());
                     }
@@ -1205,7 +1288,11 @@ impl<'a> DtdParser<'a> {
                 }
                 for part in body[1..body.len() - 1].split('|') {
                     let t = part.trim();
-                    if t.is_empty() || !t.chars().all(|c| crate::chvalid::xml_is_name_char(c as u32, false)) {
+                    if t.is_empty()
+                        || !t
+                            .chars()
+                            .all(|c| crate::chvalid::xml_is_name_char(c as u32, false))
+                    {
                         return Err(self.err("')' required to finish ATTLIST enumeration"));
                     }
                     enumerated.push(t.to_string());
@@ -1216,8 +1303,8 @@ impl<'a> DtdParser<'a> {
                 // AttType is a closed set. `NAME` is not in it, and was taken
                 // as a perfectly good type.
                 const TYPES: &[&str] = &[
-                    "CDATA", "ID", "IDREF", "IDREFS", "ENTITY", "ENTITIES", "NMTOKEN",
-                    "NMTOKENS", "NOTATION",
+                    "CDATA", "ID", "IDREF", "IDREFS", "ENTITY", "ENTITIES", "NMTOKEN", "NMTOKENS",
+                    "NOTATION",
                 ];
                 if !TYPES.contains(&t.as_str()) {
                     return Err(self.err("'(' required to start ATTLIST enumeration"));
@@ -1290,7 +1377,13 @@ impl<'a> DtdParser<'a> {
             // in the shared literal reader.
             let default_value = default_value.map(|v: String| {
                 v.chars()
-                    .map(|c| if matches!(c, '\t' | '\n' | '\r') { ' ' } else { c })
+                    .map(|c| {
+                        if matches!(c, '\t' | '\n' | '\r') {
+                            ' '
+                        } else {
+                            c
+                        }
+                    })
                     .collect::<String>()
             });
             // In an attribute default the references ARE expanded, so the
@@ -1306,14 +1399,15 @@ impl<'a> DtdParser<'a> {
                     }
                 }
             }
-            self.dtd.attributes.entry((elem.clone(), aname)).or_insert(
-                AttrDecl {
+            self.dtd
+                .attributes
+                .entry((elem.clone(), aname))
+                .or_insert(AttrDecl {
                     att_type,
                     default,
                     default_value,
                     enumerated,
-                },
-            );
+                });
         }
         Ok(())
     }
@@ -1732,8 +1826,24 @@ pub fn is_pubid_char(c: char) -> bool {
         || c.is_ascii_alphanumeric()
         || matches!(
             c,
-            '-' | '\'' | '(' | ')' | '+' | ',' | '.' | '/' | ':'
-                | '=' | '?' | ';' | '!' | '*' | '#' | '@' | '$' | '_' | '%'
+            '-' | '\''
+                | '('
+                | ')'
+                | '+'
+                | ','
+                | '.'
+                | '/'
+                | ':'
+                | '='
+                | '?'
+                | ';'
+                | '!'
+                | '*'
+                | '#'
+                | '@'
+                | '$'
+                | '_'
+                | '%'
         )
 }
 

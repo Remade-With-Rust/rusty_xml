@@ -34,7 +34,10 @@ fn pooled_qnames_keep_every_end_tag_exact() {
     }
     xml.push_str("</r>");
     let opts = default_parse_options();
-    assert_eq!(events(xml.as_bytes(), opts), events(xml.as_bytes(), opts | XML_PARSE_NO_TREE));
+    assert_eq!(
+        events(xml.as_bytes(), opts),
+        events(xml.as_bytes(), opts | XML_PARSE_NO_TREE)
+    );
     // A mismatched long end tag is still caught, with the right names.
     let bad = format!("<r><{0}></{0}x></r>", "m".repeat(40));
     let e = xml_read_memory(bad.as_bytes(), None, None, opts).unwrap_err();
@@ -47,7 +50,11 @@ fn pooled_qnames_keep_every_end_tag_exact() {
             xml_parse_chunk(&mut c, ch, 0).unwrap();
         }
         let got = xml_parse_chunk(&mut c, &[], 1).unwrap().unwrap();
-        assert_eq!(xml_save_doc(&got, 0), xml_save_doc(&whole, 0), "chunk {size}");
+        assert_eq!(
+            xml_save_doc(&got, 0),
+            xml_save_doc(&whole, 0),
+            "chunk {size}"
+        );
     }
 }
 
@@ -89,7 +96,10 @@ fn pooled_attribute_uris_follow_each_attribute() {
     }
     // An unbound prefix is still a namespace error, not fatal.
     let doc = xml_read_memory(br#"<r q:x="1"/>"#, None, None, default_parse_options()).unwrap();
-    assert!(doc.namespace_errors.iter().any(|e| e.contains("Namespace prefix q")));
+    assert!(doc
+        .namespace_errors
+        .iter()
+        .any(|e| e.contains("Namespace prefix q")));
 }
 
 /// Past 32 attributes both parsers use the shared keyed-hash check.
@@ -102,7 +112,11 @@ fn wide_tags_find_duplicates_in_both_parsers() {
     assert!(e.message.contains("Attribute redefined"), "{e}");
     let ok = format!("<r{attrs}/>");
     let doc = xml_read_memory(ok.as_bytes(), None, None, opts).unwrap();
-    assert_eq!(doc.xml_get_prop(doc.xml_doc_get_root_element().unwrap(), "a39").as_deref(), Some("39"));
+    assert_eq!(
+        doc.xml_get_prop(doc.xml_doc_get_root_element().unwrap(), "a39")
+            .as_deref(),
+        Some("39")
+    );
     // Two prefixes bound to one URI collide only after expansion: a
     // namespace error, and the parse goes on.
     let ns = format!(r#"<r xmlns:p="u" xmlns:q="u"{attrs} p:k="1" q:k="2"/>"#);
@@ -115,7 +129,10 @@ fn wide_tags_find_duplicates_in_both_parsers() {
     let html = format!("<div{attrs} a5=\"late\" A6=\"late\">");
     let h = html_read_memory(html.as_bytes(), None, None, 0).unwrap();
     let out = String::from_utf8(xml_save_doc(&h, 0)).unwrap();
-    assert!(out.contains("a5=\"5\"") && out.contains("a6=\"6\"") && !out.contains("late"), "{out}");
+    assert!(
+        out.contains("a5=\"5\"") && out.contains("a6=\"6\"") && !out.contains("late"),
+        "{out}"
+    );
 }
 
 /// Every parse ends with the arena shrunk to the tree, the push parser too:
@@ -124,7 +141,9 @@ fn wide_tags_find_duplicates_in_both_parsers() {
 fn push_and_one_shot_trees_hold_no_spare_arena() {
     let xml: String = format!(
         "<mesh>{}</mesh>",
-        (0..30_000).map(|i| format!("<v x=\"{i}\" y=\"1\"/>")).collect::<String>()
+        (0..30_000)
+            .map(|i| format!("<v x=\"{i}\" y=\"1\"/>"))
+            .collect::<String>()
     );
     let opts = default_parse_options();
     let one = xml_read_memory(xml.as_bytes(), None, None, opts).unwrap();
@@ -168,7 +187,11 @@ fn a_length_hint_changes_no_tree() {
                 }
                 let pushed = out.expect("the last chunk returns the tree");
                 assert_eq!(xml_save_doc(&pushed, 0), want, "len {len}, chunk {chunk}");
-                assert_eq!(pushed.node_capacity(), pushed.len(), "len {len}, chunk {chunk}");
+                assert_eq!(
+                    pushed.node_capacity(),
+                    pushed.len(),
+                    "len {len}, chunk {chunk}"
+                );
             }
         }
     }

@@ -9,7 +9,6 @@ use rusty_xml_core::attr_dup::{WideSeen, ATTR_SCAN_MAX};
 use crate::chvalid::{xml_is_char, xml_is_name_char, xml_is_name_start_char};
 use rusty_xml_core::*;
 
-
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 const XMLNS_NS: &str = "http://www.w3.org/2000/xmlns/";
 
@@ -276,7 +275,14 @@ pub fn xml_read_memory(
     options: i32,
 ) -> Result<XmlDoc, XmlError> {
     let mut sink = rusty_xml_sax::NullSax;
-    parse_doc(buffer, url, encoding, options, &mut sink, ParseCfg::default())
+    parse_doc(
+        buffer,
+        url,
+        encoding,
+        options,
+        &mut sink,
+        ParseCfg::default(),
+    )
 }
 
 /// [`xml_read_memory`] with [`ParseSettings`]: the entity amplification
@@ -318,9 +324,8 @@ pub fn xml_read_file(
     encoding: Option<&str>,
     options: i32,
 ) -> Result<XmlDoc, XmlError> {
-    let bytes = std::fs::read(filename).map_err(|e| {
-        XmlError::new(XML_ERR_DOCUMENT_START, e.to_string(), 0, 0)
-    })?;
+    let bytes = std::fs::read(filename)
+        .map_err(|e| XmlError::new(XML_ERR_DOCUMENT_START, e.to_string(), 0, 0))?;
     xml_read_memory(&bytes, Some(filename), encoding, options)
 }
 
@@ -733,7 +738,10 @@ fn parse_chunk(
     }
     let opts = ctxt.options;
     // The arena is reserved from the hint in this call; start it small.
-    let hinted = ctxt.length_hint.as_ref().is_some_and(|h| h.ready(terminate));
+    let hinted = ctxt
+        .length_hint
+        .as_ref()
+        .is_some_and(|h| h.ready(terminate));
 
     // Phase 1 -- prolog. Nothing can stream until the root's start tag is in
     // hand, so buffer until it parses. The prolog is small, and re-parsing it
@@ -756,7 +764,12 @@ fn parse_chunk(
         // parser, so anything that is not already plain UTF-8 is buffered.
         let from = EncFrom::of(&ctxt.buf, ctxt.encoding.as_deref(), ctxt.options);
         let encoding = ctxt.encoding.as_deref();
-        match rusty_xml_core::decode_input(&ctxt.buf, encoding, from.sniffs_declaration(ctxt.options), None) {
+        match rusty_xml_core::decode_input(
+            &ctxt.buf,
+            encoding,
+            from.sniffs_declaration(ctxt.options),
+            None,
+        ) {
             Ok((std::borrow::Cow::Borrowed(b), used)) if b.len() == ctxt.buf.len() => {
                 ctxt.stream_enc = (from, used);
             }
@@ -769,7 +782,10 @@ fn parse_chunk(
         let mut sink = rusty_xml_sax::NullSax;
         let started = {
             let mut p = fresh_parser(&ctxt.buf, opts, &mut sink, cfg, hinted);
-            match p.parse_prolog().and_then(|()| p.open_element(NodeId::DOCUMENT)) {
+            match p
+                .parse_prolog()
+                .and_then(|()| p.open_element(NodeId::DOCUMENT))
+            {
                 Ok(Some(root)) => {
                     let at = p.pos;
                     Some((p.suspend(vec![root], false), at))
@@ -972,7 +988,8 @@ where
     let mut buf = Vec::new();
     let mut tmp = [0u8; 4096];
     loop {
-        let n = read(&mut tmp).map_err(|e| XmlError::new(XML_ERR_DOCUMENT_START, e.to_string(), 0, 0))?;
+        let n = read(&mut tmp)
+            .map_err(|e| XmlError::new(XML_ERR_DOCUMENT_START, e.to_string(), 0, 0))?;
         if n == 0 {
             break;
         }
@@ -1037,7 +1054,10 @@ impl PrefixKey {
     #[inline]
     fn of(prefix: Option<&str>) -> PrefixKey {
         match prefix {
-            None => PrefixKey { head: 0, len: u16::MAX },
+            None => PrefixKey {
+                head: 0,
+                len: u16::MAX,
+            },
             Some(p) => {
                 let b = p.as_bytes();
                 // Byte by byte: a runtime-length copy into a [u8; 8] was a
@@ -1104,7 +1124,13 @@ impl ParsePools {
         let qnames: usize = self
             .qname_pool
             .iter()
-            .map(|q| if q.is_heap_allocated() { q.capacity() } else { 0 })
+            .map(|q| {
+                if q.is_heap_allocated() {
+                    q.capacity()
+                } else {
+                    0
+                }
+            })
             .sum();
         self.ns.held_bytes()
             + self.stack.capacity() * size_of::<NodeId>()
@@ -1813,7 +1839,10 @@ impl<'a> Parser<'a> {
             return Err(self.err(XML_ERR_INVALID_CHAR, "Text too long"));
         }
         let skip_blank = (self.options & XML_PARSE_NOBLANKS) != 0
-            && self.char_buf.chars().all(|c| crate::chvalid::xml_is_blank(c as u32));
+            && self
+                .char_buf
+                .chars()
+                .all(|c| crate::chvalid::xml_is_blank(c as u32));
         if !skip_blank {
             self.sax.characters(&self.char_buf);
             if let Some(p) = parent.filter(|_| !self.no_tree) {
@@ -1879,7 +1908,8 @@ impl<'a> Parser<'a> {
             let msg = format!("colons are forbidden from PI names '{target}'");
             self.ns_error(&msg);
         }
-        let data = if matches!(self.peek_byte(), Some(b) if b < 0x80 && crate::chvalid::xml_is_blank(b as u32)) {
+        let data = if matches!(self.peek_byte(), Some(b) if b < 0x80 && crate::chvalid::xml_is_blank(b as u32))
+        {
             self.skip_s()?;
             let mut d = String::new();
             loop {
@@ -1921,7 +1951,10 @@ impl<'a> Parser<'a> {
         self.skip_s()?;
         // version
         if !self.starts_with(b"version") {
-            return Err(self.err(XML_ERR_XMLDECL_NOT_FINISHED, "XML declaration version required"));
+            return Err(self.err(
+                XML_ERR_XMLDECL_NOT_FINISHED,
+                "XML declaration version required",
+            ));
         }
         self.pos += 7;
         self.col += 7;
@@ -1978,7 +2011,11 @@ impl<'a> Parser<'a> {
             self.doc.standalone = match &*st {
                 "yes" => Some(true),
                 "no" => Some(false),
-                _ => return Err(self.err(XML_ERR_XMLDECL_NOT_FINISHED, "standalone must be yes or no")),
+                _ => {
+                    return Err(
+                        self.err(XML_ERR_XMLDECL_NOT_FINISHED, "standalone must be yes or no")
+                    )
+                }
             };
             self.skip_s()?;
         }
@@ -2017,14 +2054,18 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_quoted(&mut self) -> Result<String, XmlError> {
-        let q = self.peek_byte().ok_or_else(|| self.err(XML_ERR_LITERAL_NOT_FINISHED, "Quote expected"))?;
+        let q = self
+            .peek_byte()
+            .ok_or_else(|| self.err(XML_ERR_LITERAL_NOT_FINISHED, "Quote expected"))?;
         if q != b'\'' && q != b'"' {
             return Err(self.err(XML_ERR_LITERAL_NOT_FINISHED, "Quote expected"));
         }
         self.bump_byte();
         let mut s = String::new();
         loop {
-            let c = self.bump_char()?.ok_or_else(|| self.err(XML_ERR_LITERAL_NOT_FINISHED, "Unterminated literal"))?;
+            let c = self
+                .bump_char()?
+                .ok_or_else(|| self.err(XML_ERR_LITERAL_NOT_FINISHED, "Unterminated literal"))?;
             if c as u8 == q && c.is_ascii() {
                 break;
             }
@@ -2192,9 +2233,7 @@ impl<'a> Parser<'a> {
             };
             let inner = &raw[i + 1..semi];
             i = semi + 1;
-            if inner.starts_with('#')
-                || matches!(inner, "lt" | "gt" | "amp" | "apos" | "quot")
-            {
+            if inner.starts_with('#') || matches!(inner, "lt" | "gt" | "amp" | "apos" | "quot") {
                 continue;
             }
             if stack.iter().any(|s| s == inner) {
@@ -2232,9 +2271,9 @@ impl<'a> Parser<'a> {
     fn parse_char_ref(&mut self) -> Result<char, XmlError> {
         self.expect_byte(b'&', XML_ERR_ENTITYREF_NO_NAME, "& expected")?;
         self.bump_byte(); // '#'
-        // CharRef ::= '&#' [0-9]+ ';' | '&#x' [0-9a-fA-F]+ ';'
-        // The marker is lowercase only; `&#X58;` is not a character
-        // reference, and we were accepting it.
+                          // CharRef ::= '&#' [0-9]+ ';' | '&#x' [0-9a-fA-F]+ ';'
+                          // The marker is lowercase only; `&#X58;` is not a character
+                          // reference, and we were accepting it.
         let hex = self.peek_byte() == Some(b'x');
         if hex {
             self.bump_byte();
@@ -2250,7 +2289,11 @@ impl<'a> Parser<'a> {
         let (n, val) = rusty_xml_core::charref::scan(&input[self.pos..], if hex { 16 } else { 10 });
         if n == 0 {
             return Err(self.err(
-                if hex { XML_ERR_INVALID_HEX_CHARREF } else { XML_ERR_INVALID_DEC_CHARREF },
+                if hex {
+                    XML_ERR_INVALID_HEX_CHARREF
+                } else {
+                    XML_ERR_INVALID_DEC_CHARREF
+                },
                 "Invalid character reference",
             ));
         }
@@ -2312,8 +2355,7 @@ impl<'a> Parser<'a> {
                     .as_ref()
                     .is_some_and(|d| d.has_parameter_entity_refs);
                 if self.recover || subset_incomplete {
-                    self.sax
-                        .error(&format!("Entity '{name}' not defined"));
+                    self.sax.error(&format!("Entity '{name}' not defined"));
                     self.doc.undeclared_entity_refs.push(name.clone());
                     return Ok(format!("&{name};"));
                 }
@@ -2385,7 +2427,7 @@ impl<'a> Parser<'a> {
             doc: XmlDoc::with_node_capacity(Some("1.0"), 8),
             stack: Vec::new(),
             char_buf: String::new(),
-        char_buf_from_reference: false,
+            char_buf_from_reference: false,
             scratch_raw: None,
             scratch_sax: None,
             qname_pool: Vec::new(),
@@ -2519,9 +2561,9 @@ impl<'a> Parser<'a> {
     /// Parse an attribute value into `val` (cleared first), returning the
     /// offset of its first character. The caller lends a pooled buffer.
     fn parse_att_value_into(&mut self, val: &mut String) -> Result<usize, XmlError> {
-        let q = self.peek_byte().ok_or_else(|| {
-            self.err(XML_ERR_ATTRIBUTE_WITHOUT_VALUE, "Attribute value expected")
-        })?;
+        let q = self
+            .peek_byte()
+            .ok_or_else(|| self.err(XML_ERR_ATTRIBUTE_WITHOUT_VALUE, "Attribute value expected"))?;
         if q != b'\'' && q != b'"' {
             return Err(self.err(XML_ERR_ATTRIBUTE_WITHOUT_VALUE, "Attribute value expected"));
         }
@@ -2610,10 +2652,7 @@ impl<'a> Parser<'a> {
             // value". Found by the round-trip check: escaping it on the first
             // save and not the second made serialization non-idempotent.
             if !xml_is_char(c as u32) {
-                return Err(self.err(
-                    XML_ERR_INVALID_CHAR,
-                    "invalid character in attribute value",
-                ));
+                return Err(self.err(XML_ERR_INVALID_CHAR, "invalid character in attribute value"));
             }
             // AttValue: physical whitespace → space
             if c == '\n' || c == '\t' {
@@ -2691,10 +2730,7 @@ impl<'a> Parser<'a> {
                 // rest of the document and reported "Unterminated DOCTYPE" at
                 // the last line.
                 if in_quote.is_none() && self.starts_with(b"<!--") {
-                    match self.input[self.pos..]
-                        .windows(3)
-                        .position(|w| w == b"-->")
-                    {
+                    match self.input[self.pos..].windows(3).position(|w| w == b"-->") {
                         Some(off) => {
                             for _ in 0..off + 3 {
                                 self.bump_byte();
@@ -2708,9 +2744,9 @@ impl<'a> Parser<'a> {
                         }
                     }
                 }
-                let b = self.bump_byte().ok_or_else(|| {
-                    self.err(XML_ERR_DOCUMENT_END, "Unterminated DOCTYPE")
-                })?;
+                let b = self
+                    .bump_byte()
+                    .ok_or_else(|| self.err(XML_ERR_DOCUMENT_END, "Unterminated DOCTYPE"))?;
                 if let Some(q) = in_quote {
                     if b == q {
                         in_quote = None;
@@ -2725,7 +2761,10 @@ impl<'a> Parser<'a> {
                 }
             }
             // exclude the closing ']'
-            int_subset = Some(String::from_utf8_lossy(&self.input[start..self.pos.saturating_sub(1)]).into_owned());
+            int_subset = Some(
+                String::from_utf8_lossy(&self.input[start..self.pos.saturating_sub(1)])
+                    .into_owned(),
+            );
         }
         self.skip_s()?;
         self.expect_byte(b'>', XML_ERR_GT_REQUIRED, "'>' required")?;
@@ -2800,10 +2839,7 @@ impl<'a> Parser<'a> {
             // between attributes, and C calls it an attributes construct
             // error.
             if !had_ws {
-                return Err(self.err(
-                    XML_ERR_SPACE_REQUIRED,
-                    "attributes construct error",
-                ));
+                return Err(self.err(XML_ERR_SPACE_REQUIRED, "attributes construct error"));
             }
             let an = self.parse_qname()?;
             self.skip_s()?;
@@ -2939,7 +2975,10 @@ impl<'a> Parser<'a> {
             // worse trade than any number of conformance cases. It also cost a
             // valid case outright: `<A.-:x/>` is a legal Name whose colon is
             // not a prefix at all.
-            let msg = format!("Namespace prefix {} is not defined", prefix.unwrap_or_default());
+            let msg = format!(
+                "Namespace prefix {} is not defined",
+                prefix.unwrap_or_default()
+            );
             self.ns_error(&msg);
         }
 
@@ -3098,7 +3137,8 @@ impl<'a> Parser<'a> {
         } else {
             let elem = self.doc.alloc(NodeKind::Element, local);
             self.doc.set_prefix(elem, prefix);
-            self.doc.set_ns_uri(elem, elem_loc.map(|l| self.ns_stack.uri(l)));
+            self.doc
+                .set_ns_uri(elem, elem_loc.map(|l| self.ns_stack.uri(l)));
             for i in 0..self.ns_stack.last().len() {
                 let (p, u) = {
                     let f = self.ns_stack.last();
@@ -3336,7 +3376,11 @@ impl<'a> Parser<'a> {
     /// `char_buf` rather than flushed, so more of it can simply be appended.
     fn incomplete_construct(&mut self) -> bool {
         // A hint describes the construct at the start of a resumed buffer.
-        let hint = if self.pos == 0 { self.scan_hint.take() } else { None };
+        let hint = if self.pos == 0 {
+            self.scan_hint.take()
+        } else {
+            None
+        };
         let r = &self.input[self.pos..];
         /// Is `n` in `h[from..]`? `from` steps back so a terminator split
         /// across the previous scan's end is still found.
@@ -3701,7 +3745,10 @@ impl<'a> Parser<'a> {
         self.parse_misc(NodeId::DOCUMENT)?;
         self.skip_s()?;
         if !self.eof() {
-            return Err(self.err(XML_ERR_EXTRA_CONTENT, "Extra content at the end of the document"));
+            return Err(self.err(
+                XML_ERR_EXTRA_CONTENT,
+                "Extra content at the end of the document",
+            ));
         }
         // A handler that asked to stop on the root's end tag still stopped
         // the parse, as xmlStopParser does from any callback.
@@ -4204,8 +4251,11 @@ fn encodings_agree(declared: &str, detected: &str) -> bool {
     fn family(n: &str) -> &'static str {
         // Compared ASCII case-insensitively: an uppercased copy of each name
         // was two allocations per parse that declares an encoding (#80).
-        let starts =
-            |p: &str| n.as_bytes().get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p.as_bytes()));
+        let starts = |p: &str| {
+            n.as_bytes()
+                .get(..p.len())
+                .is_some_and(|h| h.eq_ignore_ascii_case(p.as_bytes()))
+        };
         if starts("UTF-16") || starts("UTF16") {
             "16"
         } else if starts("UTF-32") || starts("UTF32") {

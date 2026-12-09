@@ -98,7 +98,11 @@ fn sibling_runs_are_linear() {
         check(&choice, &format!("<r>{items}<z/></r>")),
         Err("extra element content".to_string())
     );
-    assert!(t.elapsed() < Duration::from_secs(20), "took {:?}", t.elapsed());
+    assert!(
+        t.elapsed() < Duration::from_secs(20),
+        "took {:?}",
+        t.elapsed()
+    );
 }
 
 /// An interrupt that fires while the second pass runs ends the validation;
@@ -118,7 +122,11 @@ fn an_interrupt_during_the_second_pass_is_returned() {
         false
     };
     assert_eq!(
-        xml_relaxng_validate_doc_with(rng.as_bytes(), &doc, &ParseSettings::new().with_interrupt(&counting)),
+        xml_relaxng_validate_doc_with(
+            rng.as_bytes(),
+            &doc,
+            &ParseSettings::new().with_interrupt(&counting)
+        ),
         Err(ValidError::Failed("extra element content".into()))
     );
     let total = polls.get();
@@ -129,7 +137,11 @@ fn an_interrupt_during_the_second_pass_is_returned() {
         fired.get() >= total * 3 / 4
     };
     assert_eq!(
-        xml_relaxng_validate_doc_with(rng.as_bytes(), &doc, &ParseSettings::new().with_interrupt(&late)),
+        xml_relaxng_validate_doc_with(
+            rng.as_bytes(),
+            &doc,
+            &ParseSettings::new().with_interrupt(&late)
+        ),
         Err(ValidError::Interrupted)
     );
 }
@@ -155,9 +167,17 @@ fn twin_choices_stay_linear_with_the_second_pass() {
     for n in [10, 22, 40, 200] {
         let rng = schema(n);
         let failing = format!("{}<x/>{}", "<c>".repeat(n + 1), "</c>".repeat(n + 1));
-        assert_eq!(check(&rng, &failing), Err("choice failed".to_string()), "depth {n}");
+        assert_eq!(
+            check(&rng, &failing),
+            Err("choice failed".to_string()),
+            "depth {n}"
+        );
         let matching = format!("{}{}", "<c>".repeat(n + 1), "</c>".repeat(n + 1));
         assert_eq!(check(&rng, &matching), Ok(()), "depth {n}");
     }
-    assert!(t.elapsed() < Duration::from_secs(10), "took {:?}", t.elapsed());
+    assert!(
+        t.elapsed() < Duration::from_secs(10),
+        "took {:?}",
+        t.elapsed()
+    );
 }

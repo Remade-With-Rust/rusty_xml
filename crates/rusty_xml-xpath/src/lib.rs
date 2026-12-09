@@ -197,7 +197,11 @@ pub fn xml_xpath_is_nan(v: f64) -> bool {
 #[doc(alias = "xmlXPathIsInf")]
 pub fn xml_xpath_is_inf(v: f64) -> i32 {
     if v.is_infinite() {
-        if v.is_sign_positive() { 1 } else { -1 }
+        if v.is_sign_positive() {
+            1
+        } else {
+            -1
+        }
     } else {
         0
     }
@@ -444,10 +448,16 @@ pub fn xml_xpath_cast_to_number(o: &XPathObject, ctx: &XmlXPathContext<'_>) -> f
     match o {
         XPathObject::Number(n) => *n,
         XPathObject::Boolean(b) => {
-            if *b { 1.0 } else { 0.0 }
+            if *b {
+                1.0
+            } else {
+                0.0
+            }
         }
         XPathObject::String(s) => xpath_number(s),
-        XPathObject::NodeSet(v) => xml_xpath_cast_to_number(&XPathObject::String(string_val(ctx, v)), ctx),
+        XPathObject::NodeSet(v) => {
+            xml_xpath_cast_to_number(&XPathObject::String(string_val(ctx, v)), ctx)
+        }
         XPathObject::Undefined => f64::NAN,
     }
 }
@@ -457,7 +467,13 @@ pub fn xml_xpath_cast_to_number(o: &XPathObject, ctx: &XmlXPathContext<'_>) -> f
 pub fn xml_xpath_cast_to_string(o: &XPathObject, ctx: &XmlXPathContext<'_>) -> String {
     match o {
         XPathObject::String(s) => s.clone(),
-        XPathObject::Boolean(b) => if *b { "true".into() } else { "false".into() },
+        XPathObject::Boolean(b) => {
+            if *b {
+                "true".into()
+            } else {
+                "false".into()
+            }
+        }
         XPathObject::Number(n) => number_to_string(*n),
         XPathObject::NodeSet(v) => string_val(ctx, v),
         XPathObject::Undefined => String::new(),
@@ -565,7 +581,9 @@ fn xpath_number(s: &str) -> f64 {
 }
 
 fn string_val(ctx: &XmlXPathContext<'_>, nodes: &[NodeId]) -> String {
-    let Some(&id) = nodes.first() else { return String::new() };
+    let Some(&id) = nodes.first() else {
+        return String::new();
+    };
     string_value(ctx.doc, id)
 }
 
@@ -1016,7 +1034,11 @@ impl<'a> Parser<'a> {
         match s.chars().next() {
             Some('(' | '$' | '\'' | '"') => true,
             Some(d) if d.is_ascii_digit() => true,
-            Some('.') => s[1..].chars().next().map(|x| x.is_ascii_digit()).unwrap_or(false),
+            Some('.') => s[1..]
+                .chars()
+                .next()
+                .map(|x| x.is_ascii_digit())
+                .unwrap_or(false),
             Some(c) if c.is_ascii_alphabetic() || c == '_' => {
                 let i = s
                     .find(|ch: char| !(ch.is_ascii_alphanumeric() || "-._:".contains(ch)))
@@ -1171,7 +1193,7 @@ impl<'a> Parser<'a> {
             let rest = &self.src[after..];
             let trimmed = rest.trim_start();
             if trimmed.starts_with("()") || trimmed.starts_with('(') {
-                // node() 
+                // node()
                 if let Some(idx) = rest.find(')') {
                     self.pos = after + idx + 1;
                     return true;
@@ -1244,7 +1266,11 @@ impl<'a> Parser<'a> {
         if self.starts("'") || self.starts("\"") {
             return Ok(Expr::Literal(self.parse_literal_raw()?));
         }
-        if self.peek().map(|c| c.is_ascii_digit() || c == '.').unwrap_or(false) {
+        if self
+            .peek()
+            .map(|c| c.is_ascii_digit() || c == '.')
+            .unwrap_or(false)
+        {
             return Ok(Expr::Number(self.parse_number()?));
         }
         let name = self.parse_qname()?;
@@ -1319,7 +1345,9 @@ impl<'a> Parser<'a> {
     fn parse_qname(&mut self) -> Result<String, String> {
         self.skip_ws();
         let start = self.pos;
-        let first = self.peek().ok_or_else(|| format!("expected name at {}", &self.src[self.pos..]))?;
+        let first = self
+            .peek()
+            .ok_or_else(|| format!("expected name at {}", &self.src[self.pos..]))?;
         if !(first.is_ascii_alphabetic() || first == '_' || first == ':') {
             return Err(format!("expected name at {}", &self.src[self.pos..]));
         }
@@ -1338,7 +1366,10 @@ impl<'a> Parser<'a> {
         if self.src[self.pos..].starts_with(kw) {
             let after = self.pos + kw.len();
             let next = self.src[after..].chars().next();
-            if next.map(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-').unwrap_or(false) {
+            if next
+                .map(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                .unwrap_or(false)
+            {
                 return false;
             }
             self.pos = after;

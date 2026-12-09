@@ -2290,14 +2290,18 @@ pub(crate) enum Nul {
 /// libxml2 `htmlC1Remap`: numeric references to C1 controls mean the
 /// Windows-1252 character, as HTML5 specifies.
 const C1_REMAP: [u16; 32] = [
-    0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
-    0x2039, 0x0152, 0x008D, 0x017D, 0x008F, 0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022,
-    0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
+    0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039,
+    0x0152, 0x008D, 0x017D, 0x008F, 0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
 ];
 
 /// libxml2 `htmlCodePointToUtf8`'s substitutions.
 fn code_point(cp: u32) -> char {
-    let cp = if (0x80..0xA0).contains(&cp) { u32::from(C1_REMAP[(cp - 0x80) as usize]) } else { cp };
+    let cp = if (0x80..0xA0).contains(&cp) {
+        u32::from(C1_REMAP[(cp - 0x80) as usize])
+    } else {
+        cp
+    };
     if cp == 0 {
         return '\u{fffd}';
     }
@@ -2483,14 +2487,35 @@ mod legacy_tests {
     #[test]
     fn libxml2_reference_rules() {
         // Issue #12 case 3.
-        assert_eq!(decode_html("?a=1&copy=2&lang=en&amp=3", true, Nul::Replace), "?a=1&copy=2&lang=en&amp=3");
-        assert_eq!(decode_html("&lang x &copy y", false, Nul::Strip), "&lang x \u{a9} y");
-        assert_eq!(decode_html("&copyright &notin; &notit;", false, Nul::Strip), "\u{a9}right \u{2209} \u{ac}it;");
-        assert_eq!(decode_html("a&copy b&copyx", true, Nul::Replace), "a\u{a9} b&copyx");
-        assert_eq!(decode_html("&#128;&#0;&#x110000;&#xD800;&#65 &#x41x", false, Nul::Strip), "\u{20ac}\u{fffd}\u{fffd}\u{fffd}A Ax");
-        assert_eq!(decode_html("&#99999999999999999999;", false, Nul::Strip), "\u{fffd}");
+        assert_eq!(
+            decode_html("?a=1&copy=2&lang=en&amp=3", true, Nul::Replace),
+            "?a=1&copy=2&lang=en&amp=3"
+        );
+        assert_eq!(
+            decode_html("&lang x &copy y", false, Nul::Strip),
+            "&lang x \u{a9} y"
+        );
+        assert_eq!(
+            decode_html("&copyright &notin; &notit;", false, Nul::Strip),
+            "\u{a9}right \u{2209} \u{ac}it;"
+        );
+        assert_eq!(
+            decode_html("a&copy b&copyx", true, Nul::Replace),
+            "a\u{a9} b&copyx"
+        );
+        assert_eq!(
+            decode_html("&#128;&#0;&#x110000;&#xD800;&#65 &#x41x", false, Nul::Strip),
+            "\u{20ac}\u{fffd}\u{fffd}\u{fffd}A Ax"
+        );
+        assert_eq!(
+            decode_html("&#99999999999999999999;", false, Nul::Strip),
+            "\u{fffd}"
+        );
         assert_eq!(decode_html("a\0b", false, Nul::Strip), "ab");
         assert_eq!(decode_html("a\0b", true, Nul::Replace), "a\u{fffd}b");
-        assert_eq!(decode_html("AT&T &#x; &#", false, Nul::Strip), "AT&T &#x; &#");
+        assert_eq!(
+            decode_html("AT&T &#x; &#", false, Nul::Strip),
+            "AT&T &#x; &#"
+        );
     }
 }

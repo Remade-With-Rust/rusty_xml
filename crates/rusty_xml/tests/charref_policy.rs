@@ -6,7 +6,7 @@
 //! Expected verdicts are `xmllint` 2.15.3's (`--noout`), run on each case.
 
 use rusty_xml::{
-    default_parse_options, html_read_memory, xml_read_memory, xml_sax_parse_memory, xml_save_doc,
+    default_parse_options, html_read_memory, xml_read_memory, xml_save_doc, xml_sax_parse_memory,
     SaxRecorder, XML_PARSE_NO_TREE,
 };
 
@@ -67,7 +67,12 @@ fn references_inside_entities_follow_libxml2_under_no_tree() {
 #[test]
 fn accepted_references_decode_to_their_character() {
     let opts = default_parse_options();
-    for (r, want) in [("#x41", "A"), ("#65", "A"), ("#xE000", "\u{e000}"), ("#x10FFFF", "\u{10ffff}")] {
+    for (r, want) in [
+        ("#x41", "A"),
+        ("#65", "A"),
+        ("#xE000", "\u{e000}"),
+        ("#x10FFFF", "\u{10ffff}"),
+    ] {
         let doc = xml_read_memory(attr_doc(r).as_bytes(), None, None, opts).unwrap();
         let root = doc.xml_doc_get_root_element().unwrap();
         assert_eq!(doc.xml_get_prop(root, "a").as_deref(), Some(want), "{r}");
@@ -79,7 +84,11 @@ fn accepted_references_decode_to_their_character() {
 #[test]
 fn direct_references_keep_their_error_codes() {
     let opts = default_parse_options();
-    let code = |s: &str| xml_read_memory(s.as_bytes(), None, None, opts).err().map(|e| e.code);
+    let code = |s: &str| {
+        xml_read_memory(s.as_bytes(), None, None, opts)
+            .err()
+            .map(|e| e.code)
+    };
     assert_eq!(code("<r>&#0;</r>"), Some(8));
     assert_eq!(code("<r a='&#xFFFE;'/>"), Some(8));
     assert_eq!(code("<r>&#99999999999;</r>"), Some(7));
@@ -112,7 +121,8 @@ fn dtd_entity_values_keep_their_messages() {
 /// U+10FFFF or a u32 become U+FFFD, U+0001 and U+FFFE pass through.
 #[test]
 fn html_references_keep_libxml2s_substitutions() {
-    let html = "<p>&#128;|&#0;|&#x110000;|&#xD800;|&#99999999999999999999;|&#1;|&#xFFFE;|&#65|&#x41x</p>";
+    let html =
+        "<p>&#128;|&#0;|&#x110000;|&#xD800;|&#99999999999999999999;|&#1;|&#xFFFE;|&#65|&#x41x</p>";
     let doc = html_read_memory(html.as_bytes(), None, Some("utf-8"), 0).unwrap();
     let out = String::from_utf8(xml_save_doc(&doc, 0)).unwrap();
     let p = &out[out.find("<p>").unwrap() + 3..out.find("</p>").unwrap()];

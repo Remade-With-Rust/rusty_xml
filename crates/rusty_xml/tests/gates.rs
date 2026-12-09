@@ -2,7 +2,7 @@
 
 use rusty_xml::{
     default_parse_options, xml_is_char, xml_new_text_writer_memory, xml_read_memory,
-    xml_reader_for_memory, xml_sax_parse_memory, xml_save_doc, ReaderType, SaxRecorder, XmlDoc,
+    xml_reader_for_memory, xml_save_doc, xml_sax_parse_memory, ReaderType, SaxRecorder, XmlDoc,
     XML_ERR_DOCUMENT_EMPTY, XML_ERR_TAG_NOT_FINISHED, XML_ERR_UNDECLARED_ENTITY, XML_SAVE_NO_DECL,
     XML_SAVE_NO_EMPTY,
 };
@@ -72,10 +72,20 @@ fn tempfile_dir() -> PathBuf {
 
 fn assert_sax_matches_oracle(xml: &[u8]) {
     let (rec, result) = our_sax(xml);
-    assert!(result.is_ok(), "parse failed for {:?}: {:?}", std::str::from_utf8(xml), result.err());
+    assert!(
+        result.is_ok(),
+        "parse failed for {:?}: {:?}",
+        std::str::from_utf8(xml),
+        result.err()
+    );
     let ours = rec.to_xmllint_debug(xml);
     if let Some(c) = c_sax(xml) {
-        assert_eq!(ours, c, "SAX dump mismatch for {:?}", std::str::from_utf8(xml));
+        assert_eq!(
+            ours,
+            c,
+            "SAX dump mismatch for {:?}",
+            std::str::from_utf8(xml)
+        );
     }
 }
 
@@ -279,7 +289,13 @@ fn roundtrip_parse_write_parse_event_exact() {
 
 #[test]
 fn corpora_parse() {
-    for name in ["title.xml", "slashdot.xml", "android-lite.xml", "svg-lite.xml", "atom-lite.xml"] {
+    for name in [
+        "title.xml",
+        "slashdot.xml",
+        "android-lite.xml",
+        "svg-lite.xml",
+        "atom-lite.xml",
+    ] {
         let p = workspace_root().join("corpora").join(name);
         let bytes = std::fs::read(&p).unwrap_or_else(|_| panic!("missing {}", p.display()));
         xml_read_memory(&bytes, Some(name), None, default_parse_options())
@@ -307,8 +323,11 @@ fn m3_latin1_document() {
 
 #[test]
 fn m3_push_parser() {
-    let mut ctxt = rusty_xml::xml_create_push_parser_ctxt(b"<a", None, None, default_parse_options());
-    assert!(rusty_xml::xml_parse_chunk(&mut ctxt, b"/>", 1).unwrap().is_some());
+    let mut ctxt =
+        rusty_xml::xml_create_push_parser_ctxt(b"<a", None, None, default_parse_options());
+    assert!(rusty_xml::xml_parse_chunk(&mut ctxt, b"/>", 1)
+        .unwrap()
+        .is_some());
 }
 
 #[test]
@@ -344,7 +363,10 @@ fn m3_catalog_local() {
     )
     .unwrap();
     let c = rusty_xml::XmlCatalog::xml_load_catalog(&cat).unwrap();
-    assert!(c.xml_catalog_resolve(Some("-//FOO"), None).unwrap().ends_with("foo.dtd"));
+    assert!(c
+        .xml_catalog_resolve(Some("-//FOO"), None)
+        .unwrap()
+        .ends_with("foo.dtd"));
 }
 
 #[test]
@@ -387,9 +409,19 @@ fn m4_xpath_oracle_expr_base() {
     let Some(oracle) = oracle_bin() else { return };
     let doc = xml_read_memory(b"<a/>", None, None, default_parse_options()).unwrap();
     let ctx = rusty_xml::XmlXPathContext::xml_xpath_new_context(&doc);
-    let exprs = ["1", "1+2", "2*3", "1+2*3+4", "(1+2)*(3+4)", "true()", "false()", "string(5)"];
+    let exprs = [
+        "1",
+        "1+2",
+        "2*3",
+        "1+2*3+4",
+        "(1+2)*(3+4)",
+        "true()",
+        "false()",
+        "string(5)",
+    ];
     for expr in exprs {
-        let obj = rusty_xml::xml_xpath_eval(expr, &ctx).unwrap_or(rusty_xml::XPathObject::Undefined);
+        let obj =
+            rusty_xml::xml_xpath_eval(expr, &ctx).unwrap_or(rusty_xml::XPathObject::Undefined);
         let ours = rusty_xml::xml_xpath_print_lint(&obj).unwrap_or_default();
         let dir = tempfile_dir();
         let f = dir.join("xpath-doc.xml");
@@ -425,7 +457,12 @@ fn m5_c14n_oracle_example1() {
         return;
     }
     let xml = std::fs::read(&p).unwrap();
-    let doc = xml_read_memory(&xml, None, None, default_parse_options() | rusty_xml::XML_PARSE_DTDATTR);
+    let doc = xml_read_memory(
+        &xml,
+        None,
+        None,
+        default_parse_options() | rusty_xml::XML_PARSE_DTDATTR,
+    );
     let Ok(doc) = doc else { return };
     let ours = rusty_xml::xml_c14n_1_0(&doc).unwrap();
     let out = Command::new(oracle)
@@ -512,9 +549,13 @@ fn xpath_result_blocks(text: &str) -> Vec<(String, String)> {
         if chunk.is_empty() {
             continue;
         }
-        let Some(rest) = chunk.strip_prefix("Expression:") else { continue };
+        let Some(rest) = chunk.strip_prefix("Expression:") else {
+            continue;
+        };
         let rest = rest.trim_start();
-        let Some((expr, dump)) = rest.split_once('\n') else { continue };
+        let Some((expr, dump)) = rest.split_once('\n') else {
+            continue;
+        };
         out.push((expr.trim().to_string(), dump.trim_start().to_string()));
     }
     out
@@ -525,15 +566,23 @@ fn m4_xpath_expr_result_files() {
     let root = workspace_root();
     let doc = xml_read_memory(b"<a/>", None, None, default_parse_options()).unwrap();
     let ctx = rusty_xml::XmlXPathContext::xml_xpath_new_context(&doc);
-    for name in ["base", "functions", "floats", "strings", "equality", "compare"] {
-        let expected = std::fs::read_to_string(root.join(format!("oracle/src/result/XPath/expr/{name}")))
-            .unwrap_or_else(|_| String::new());
+    for name in [
+        "base",
+        "functions",
+        "floats",
+        "strings",
+        "equality",
+        "compare",
+    ] {
+        let expected =
+            std::fs::read_to_string(root.join(format!("oracle/src/result/XPath/expr/{name}")))
+                .unwrap_or_else(|_| String::new());
         if expected.is_empty() {
             continue;
         }
         for (expr, want) in xpath_result_blocks(&expected) {
-            let obj = rusty_xml::xml_xpath_eval(&expr, &ctx)
-                .unwrap_or(rusty_xml::XPathObject::Undefined);
+            let obj =
+                rusty_xml::xml_xpath_eval(&expr, &ctx).unwrap_or(rusty_xml::XPathObject::Undefined);
             let dump = rusty_xml::xml_xpath_debug_dump(&obj, &ctx);
             assert_eq!(
                 dump.trim_end(),
@@ -571,7 +620,12 @@ fn m5_c14n_examples() {
             continue;
         }
         let xml = std::fs::read(&p).unwrap();
-        let Ok(doc) = xml_read_memory(&xml, None, None, default_parse_options() | rusty_xml::XML_PARSE_DTDATTR) else {
+        let Ok(doc) = xml_read_memory(
+            &xml,
+            None,
+            None,
+            default_parse_options() | rusty_xml::XML_PARSE_DTDATTR,
+        ) else {
             continue;
         };
         let ours = rusty_xml::xml_c14n_doc_dump_memory(&doc, false, true).unwrap();
@@ -591,7 +645,12 @@ fn m5_exc_c14n_oracle() {
         return;
     }
     let xml = std::fs::read(&p).unwrap();
-    let Ok(doc) = xml_read_memory(&xml, None, None, default_parse_options() | rusty_xml::XML_PARSE_DTDATTR) else {
+    let Ok(doc) = xml_read_memory(
+        &xml,
+        None,
+        None,
+        default_parse_options() | rusty_xml::XML_PARSE_DTDATTR,
+    ) else {
         return;
     };
     let ours = rusty_xml::xml_c14n_doc_dump_memory(&doc, true, true).unwrap();
@@ -624,10 +683,10 @@ fn m6_relaxng_oracle_tutor3_1() {
 fn html_multibyte_where_an_attribute_name_should_be_does_not_panic() {
     let opts = default_parse_options();
     for case in [
-        &b"<r\xdd\xb7/>"[..],                       // U+0777 where a name must start
-        &b"<r \xdd\xb7 a=\"1\"/>"[..],              // ... between attributes
-        &b"<r\xe6\x97\xa5/>"[..],                   // 3-byte
-        &b"<r\xf0\x9f\x98\x80/>"[..],               // 4-byte
+        &b"<r\xdd\xb7/>"[..],          // U+0777 where a name must start
+        &b"<r \xdd\xb7 a=\"1\"/>"[..], // ... between attributes
+        &b"<r\xe6\x97\xa5/>"[..],      // 3-byte
+        &b"<r\xf0\x9f\x98\x80/>"[..],  // 4-byte
         &b"<a:r xmlns:a=\"u\"\xdb\xae<a:c/></a:r>"[..],
         &b"<rs&##65;&#x42\xdd\xb7&l"[..],
     ] {
@@ -1000,7 +1059,13 @@ fn deep_nesting_costs_no_stack_in_any_build_profile() {
 /// an element is legal and must still validate.
 #[test]
 fn relaxng_malformed_and_cyclic_schemas_are_errors_not_crashes() {
-    let doc = xml_read_memory(b"<r><a k=\"1\">t</a></r>", None, None, default_parse_options()).unwrap();
+    let doc = xml_read_memory(
+        b"<r><a k=\"1\">t</a></r>",
+        None,
+        None,
+        default_parse_options(),
+    )
+    .unwrap();
     const NS: &str = "http://relaxng.org/ns/structure/1.0";
     for bad in [
         "<grammar><start/></grammar>".to_string(),
@@ -1033,7 +1098,12 @@ fn relaxng_malformed_and_cyclic_schemas_are_errors_not_crashes() {
 #[test]
 fn no_tree_mode_delivers_identical_events() {
     let root = workspace_root();
-    for name in ["slashdot.xml", "big-300k.xml", "big-attr.xml", "svg-lite.xml"] {
+    for name in [
+        "slashdot.xml",
+        "big-300k.xml",
+        "big-attr.xml",
+        "svg-lite.xml",
+    ] {
         let p = root.join("corpora").join(name);
         if !p.exists() {
             continue;
@@ -1044,8 +1114,8 @@ fn no_tree_mode_delivers_identical_events() {
         let mut with_tree = SaxRecorder::new();
         let d1 = xml_sax_parse_memory(&xml, opts, &mut with_tree).unwrap();
         let mut no_tree = SaxRecorder::new();
-        let d2 = xml_sax_parse_memory(&xml, opts | rusty_xml::XML_PARSE_NO_TREE, &mut no_tree)
-            .unwrap();
+        let d2 =
+            xml_sax_parse_memory(&xml, opts | rusty_xml::XML_PARSE_NO_TREE, &mut no_tree).unwrap();
 
         assert_eq!(
             with_tree.to_xmllint_debug(&xml),
@@ -1116,8 +1186,7 @@ fn push_parser_does_not_hoard_the_document() {
         return;
     }
     let d = std::fs::read(&path).unwrap();
-    let mut ctx =
-        rusty_xml::xml_create_push_parser_ctxt(&[], None, None, default_parse_options());
+    let mut ctx = rusty_xml::xml_create_push_parser_ctxt(&[], None, None, default_parse_options());
     let mut peak = 0usize;
     let mut i = 0;
     while i < d.len() {
@@ -1127,7 +1196,9 @@ fn push_parser_does_not_hoard_the_document() {
         peak = peak.max(ctx.buffered());
     }
     assert!(
-        rusty_xml::xml_parse_chunk(&mut ctx, &[], 1).unwrap().is_some(),
+        rusty_xml::xml_parse_chunk(&mut ctx, &[], 1)
+            .unwrap()
+            .is_some(),
         "terminating chunk must produce the document"
     );
     assert!(
@@ -1167,9 +1238,15 @@ fn html_named_and_numeric_entities_are_decoded() {
     // A bare ampersand is not a reference and must survive as written.
     assert!(text.contains("AT&T"), "bare & must survive: {text:?}");
     // An unknown name is left alone, as a browser leaves it.
-    assert!(text.contains("&unknown;"), "unknown name must survive: {text:?}");
+    assert!(
+        text.contains("&unknown;"),
+        "unknown name must survive: {text:?}"
+    );
     // HTML allows a named reference with no semicolon.
-    assert!(text.trim_end().ends_with('&'), "`&amp` without `;` decodes: {text:?}");
+    assert!(
+        text.trim_end().ends_with('&'),
+        "`&amp` without `;` decodes: {text:?}"
+    );
 
     // Attribute values go through the same path.
     let doc = rusty_xml::html_read_memory(
@@ -1186,8 +1263,14 @@ fn html_named_and_numeric_entities_are_decoded() {
             attrs.push_str(&doc.node(id).content);
         }
     }
-    assert!(attrs.contains("caf\u{e9}"), "attribute entities decode: {attrs:?}");
-    assert!(attrs.contains("a=1&b=2"), "attribute &amp; decodes: {attrs:?}");
+    assert!(
+        attrs.contains("caf\u{e9}"),
+        "attribute entities decode: {attrs:?}"
+    );
+    assert!(
+        attrs.contains("a=1&b=2"),
+        "attribute &amp; decodes: {attrs:?}"
+    );
 }
 
 /// XML is not HTML: only the five predefined entities exist, and an unknown one
@@ -1196,8 +1279,14 @@ fn html_named_and_numeric_entities_are_decoded() {
 fn xml_entity_rules_are_unchanged_by_the_html_table() {
     let opts = default_parse_options();
     let doc = xml_read_memory(b"<r>&lt;&gt;&amp;&apos;&quot;</r>", None, None, opts).unwrap();
-    assert_eq!(String::from_utf8_lossy(&xml_save_doc(&doc, 0)).trim_end().lines().last().unwrap(),
-               "<r>&lt;&gt;&amp;'\"</r>");
+    assert_eq!(
+        String::from_utf8_lossy(&xml_save_doc(&doc, 0))
+            .trim_end()
+            .lines()
+            .last()
+            .unwrap(),
+        "<r>&lt;&gt;&amp;'\"</r>"
+    );
     assert!(
         xml_read_memory(b"<r>&eacute;</r>", None, None, opts).is_err(),
         "an HTML name is not an XML entity"
@@ -1246,7 +1335,10 @@ fn recover_yields_a_partial_document_instead_of_nothing() {
     assert!(xml_read_memory(ent, None, None, strict).is_err());
     let d = xml_read_memory(ent, None, None, recover).expect("recover yields a tree");
     let t = text_of(&d);
-    assert!(t.contains("before") && t.contains("after"), "surrounding text kept: {t:?}");
+    assert!(
+        t.contains("before") && t.contains("after"),
+        "surrounding text kept: {t:?}"
+    );
 
     // Recovery must not change a well-formed parse.
     let good = b"<r a=\"1\"><b>t</b><!--c--></r>";
@@ -1279,16 +1371,22 @@ fn nested_entities_expand_and_bombs_are_refused() {
 
     let nested = b"<?xml version=\"1.0\"?>\n<!DOCTYPE d [\n<!ENTITY a \"AAA\">\n<!ENTITY b \"&a;&a;\">\n<!ENTITY c \"&b;-&b;\">\n]>\n<d>[&c;]</d>";
     let d = xml_read_memory(nested, None, None, opts).expect("nested entities are legal");
-    assert_eq!(text_of(&d), "[AAAAAA-AAAAAA]", "nested references must expand");
+    assert_eq!(
+        text_of(&d),
+        "[AAAAAA-AAAAAA]",
+        "nested references must expand"
+    );
 
     // Predefined entities and character references inside a replacement.
-    let mixed = b"<?xml version=\"1.0\"?>\n<!DOCTYPE d [<!ENTITY e \"&lt;&#65;&#x42;&gt;\">]>\n<d>&e;</d>";
+    let mixed =
+        b"<?xml version=\"1.0\"?>\n<!DOCTYPE d [<!ENTITY e \"&lt;&#65;&#x42;&gt;\">]>\n<d>&e;</d>";
     let d = xml_read_memory(mixed, None, None, opts).unwrap();
     assert_eq!(text_of(&d), "<AB>");
 
     // Billion laughs, at three depths. Each must be refused, not expanded.
     for depth in [6usize, 9, 12] {
-        let mut s = String::from("<?xml version=\"1.0\"?>\n<!DOCTYPE l [\n<!ENTITY l0 \"aaaaaaaaaa\">\n");
+        let mut s =
+            String::from("<?xml version=\"1.0\"?>\n<!DOCTYPE l [\n<!ENTITY l0 \"aaaaaaaaaa\">\n");
         for i in 1..=depth {
             s.push_str(&format!("<!ENTITY l{i} \""));
             for _ in 0..10 {
@@ -1314,8 +1412,16 @@ fn single_byte_encodings_decode() {
     let opts = default_parse_options();
     // (encoding label, bytes of the high-half characters, expected text)
     let cases: &[(&str, &[u8], &str)] = &[
-        ("windows-1251", &[0xF2, 0xE5, 0xF1, 0xF2], "\u{442}\u{435}\u{441}\u{442}"),
-        ("KOI8-R", &[0xD4, 0xC5, 0xD3, 0xD4], "\u{442}\u{435}\u{441}\u{442}"),
+        (
+            "windows-1251",
+            &[0xF2, 0xE5, 0xF1, 0xF2],
+            "\u{442}\u{435}\u{441}\u{442}",
+        ),
+        (
+            "KOI8-R",
+            &[0xD4, 0xC5, 0xD3, 0xD4],
+            "\u{442}\u{435}\u{441}\u{442}",
+        ),
         ("windows-1253", &[0xE5, 0xEB, 0xEB], "\u{3b5}\u{3bb}\u{3bb}"),
         ("windows-1250", &[0xE8, 0x65, 0xF0], "\u{10d}e\u{111}"),
         ("IBM866", &[0xE2, 0xA5, 0xE1], "\u{442}\u{435}\u{441}"),
@@ -1368,12 +1474,16 @@ fn streaming_handles_encodings_and_split_characters() {
         b"\xef\xbb\xbf<r>bom</r>".to_vec(),
         // Multi-byte characters split across a chunk boundary: 2-, 3- and
         // 4-byte sequences, plus CRLF which folds to one LF.
-        "<r>caf\u{e9} \u{65e5}\u{672c} \u{1F600}</r>".as_bytes().to_vec(),
+        "<r>caf\u{e9} \u{65e5}\u{672c} \u{1F600}</r>"
+            .as_bytes()
+            .to_vec(),
         b"<r>a\r\nb\rc</r>".to_vec(),
         "<r a=\"\u{1F600}\">\u{e9}</r>".as_bytes().to_vec(),
     ];
     for d in cases {
-        let whole = xml_read_memory(&d, None, None, opts).ok().map(|x| xml_save_doc(&x, 0));
+        let whole = xml_read_memory(&d, None, None, opts)
+            .ok()
+            .map(|x| xml_save_doc(&x, 0));
         for chunk in [1usize, 2, 3, 5, 64] {
             assert_eq!(
                 run(&d, chunk),
@@ -1401,17 +1511,29 @@ fn deep_tree_never_aborts_on_any_path() {
     let d = deep(4_990);
     let doc = xml_read_memory(&d, None, None, default_parse_options()).expect("parses");
     assert!(!xml_save_doc(&doc, 0).is_empty());
-    assert!(!xml_save_doc(&doc, 1).is_empty(), "--format must not overflow either");
+    assert!(
+        !xml_save_doc(&doc, 1).is_empty(),
+        "--format must not overflow either"
+    );
     // Canonicalization is iterative too now, so it simply works at depth.
-    assert!(!rusty_xml::xml_c14n_doc_dump_memory(&doc, false, true).unwrap().is_empty());
-    assert!(!rusty_xml::xml_c14n_doc_dump_memory(&doc, true, true).unwrap().is_empty());
+    assert!(!rusty_xml::xml_c14n_doc_dump_memory(&doc, false, true)
+        .unwrap()
+        .is_empty());
+    assert!(!rusty_xml::xml_c14n_doc_dump_memory(&doc, true, true)
+        .unwrap()
+        .is_empty());
     drop(doc); // recursive Drop would land here
 
     // HTML stops at libxml2's 256 levels by default (#48); with the cap
     // lifted, a 50,000-deep tree must still save safely.
-    let h = format!("<html><body>{}x{}</body></html>", "<div>".repeat(50_000), "</div>".repeat(50_000));
+    let h = format!(
+        "<html><body>{}x{}</body></html>",
+        "<div>".repeat(50_000),
+        "</div>".repeat(50_000)
+    );
     let uncapped = rusty_xml::ParseSettings::new().with_max_depth(-1);
-    let hdoc = rusty_xml::html_read_memory_with(h.as_bytes(), None, None, 0, &uncapped).expect("parses");
+    let hdoc =
+        rusty_xml::html_read_memory_with(h.as_bytes(), None, None, 0, &uncapped).expect("parses");
     assert!(!xml_save_doc(&hdoc, 0).is_empty());
 }
 
@@ -1460,16 +1582,27 @@ fn html_elements_actually_nest() {
         }
         walk(doc, rusty_xml::NodeId::DOCUMENT)
     };
-    let h = format!("<html><body>{}deep{}</body></html>", "<div>".repeat(50), "</div>".repeat(50));
+    let h = format!(
+        "<html><body>{}deep{}</body></html>",
+        "<div>".repeat(50),
+        "</div>".repeat(50)
+    );
     let doc = rusty_xml::html_read_memory(h.as_bytes(), None, None, 0).expect("parses");
-    assert!(depth_of(&doc) >= 53, "elements did not nest: depth {}", depth_of(&doc));
+    assert!(
+        depth_of(&doc) >= 53,
+        "elements did not nest: depth {}",
+        depth_of(&doc)
+    );
 
     // And the text must be reachable underneath, not stranded at the top.
     let out = String::from_utf8_lossy(&xml_save_doc(&doc, 0)).to_string();
-    assert!(out.contains("<div><div>"), "no nesting in the output: {}", &out[..out.len().min(200)]);
+    assert!(
+        out.contains("<div><div>"),
+        "no nesting in the output: {}",
+        &out[..out.len().min(200)]
+    );
     assert!(out.matches("<div>").count() == 50 && out.matches("</div>").count() == 50);
 }
-
 
 /// `--format` must re-indent, not echo the source indentation back.
 ///
@@ -1493,13 +1626,19 @@ fn format_reindents_rather_than_echoing_source_whitespace() {
     .expect("parses");
     let out = String::from_utf8(xml_save_doc(&doc, rusty_xml::XML_SAVE_FORMAT)).unwrap();
     assert!(out.contains("\n  <a>"), "level 1 not reindented:\n{out}");
-    assert!(out.contains("\n    <b>x</b>"), "level 2 not reindented:\n{out}");
+    assert!(
+        out.contains("\n    <b>x</b>"),
+        "level 2 not reindented:\n{out}"
+    );
 
     // Without noblanks the blank text nodes survive and formatting is
     // suppressed -- that is libxml2's behaviour too, and why the flag matters.
     let kept = xml_read_memory(src, None, None, default_parse_options()).expect("parses");
     let out2 = String::from_utf8(xml_save_doc(&kept, rusty_xml::XML_SAVE_FORMAT)).unwrap();
-    assert!(out2.contains("\n <a>"), "blank text should have been preserved:\n{out2}");
+    assert!(
+        out2.contains("\n <a>"),
+        "blank text should have been preserved:\n{out2}"
+    );
 }
 
 /// Every literal in the language must be character-validated, not just text.
@@ -1520,8 +1659,14 @@ fn invalid_characters_are_rejected_in_every_literal() {
     let cases: &[(&str, &[u8])] = &[
         ("attribute value", b"<a k=\"x\x1fy\">t</a>"),
         ("CDATA", b"<a><![CDATA[x\x1fy]]></a>"),
-        ("entity value", b"<!DOCTYPE a [<!ENTITY e \"v\x1f\">]><a>&e;</a>"),
-        ("ATTLIST default", b"<!DOCTYPE a [<!ATTLIST a k CDATA 'd\x1f'>]><a/>"),
+        (
+            "entity value",
+            b"<!DOCTYPE a [<!ENTITY e \"v\x1f\">]><a>&e;</a>",
+        ),
+        (
+            "ATTLIST default",
+            b"<!DOCTYPE a [<!ATTLIST a k CDATA 'd\x1f'>]><a/>",
+        ),
         ("character data", b"<a>x\x1fy</a>"),
     ];
     for (what, src) in cases {
@@ -1560,8 +1705,13 @@ fn a_broken_internal_subset_is_reported_not_discarded() {
     );
     // Recovery still tolerates it -- that is what recovery is for.
     assert!(
-        xml_read_memory(src, None, None, default_parse_options() | rusty_xml::XML_PARSE_RECOVER)
-            .is_ok(),
+        xml_read_memory(
+            src,
+            None,
+            None,
+            default_parse_options() | rusty_xml::XML_PARSE_RECOVER
+        )
+        .is_ok(),
         "recover mode should still produce a tree"
     );
 }
@@ -1588,7 +1738,10 @@ fn html_serializes_as_html() {
     // No doctype in the source: C supplies HTML 4.0 Transitional.
     let out = save("<html><body><p>x</p></body></html>");
     assert!(out.starts_with("<!DOCTYPE html PUBLIC \"-//W3C//DTD HTML 4.0 Transitional//EN\""));
-    assert!(!out.contains("<?xml"), "XML declaration in HTML output:\n{out}");
+    assert!(
+        !out.contains("<?xml"),
+        "XML declaration in HTML output:\n{out}"
+    );
 
     // A doctype that was there is kept.
     assert!(save("<!DOCTYPE html><html><body>x</body></html>").starts_with("<!DOCTYPE html>"));
@@ -1596,9 +1749,15 @@ fn html_serializes_as_html() {
     // Void elements take no end tag and no slash; everything else takes one.
     let out = save("<html><body><br><img src=x><el k=v></el></body></html>");
     assert!(out.contains("<br>"), "void element not minimized:\n{out}");
-    assert!(!out.contains("<br/>") && !out.contains("</br>"), "br closed:\n{out}");
+    assert!(
+        !out.contains("<br/>") && !out.contains("</br>"),
+        "br closed:\n{out}"
+    );
     assert!(out.contains("<img src=\"x\">"), "img not minimized:\n{out}");
-    assert!(out.contains("<el k=\"v\"></el>"), "empty element self-closed:\n{out}");
+    assert!(
+        out.contains("<el k=\"v\"></el>"),
+        "empty element self-closed:\n{out}"
+    );
 
     // Control characters are legal in HTML and C writes them verbatim.
     assert!(save("<html><body>a\u{8}b</body></html>").contains("a\u{8}b"));
@@ -1672,10 +1831,16 @@ fn a_block_element_closes_an_open_paragraph() {
     );
     // Inline elements do NOT close it.
     let out = save("<html><body><p>a<span>b</span>c</p></body></html>");
-    assert!(out.contains("<p>a<span>b</span>c</p>"), "inline closed a p:\n{out}");
+    assert!(
+        out.contains("<p>a<span>b</span>c</p>"),
+        "inline closed a p:\n{out}"
+    );
     // Nor does a block element close anything other than a paragraph.
     let out = save("<html><body><div>a<div>b</div></div></body></html>");
-    assert!(out.contains("<div>a<div>b</div></div>"), "div closed a div:\n{out}");
+    assert!(
+        out.contains("<div>a<div>b</div></div>"),
+        "div closed a div:\n{out}"
+    );
 }
 
 /// A malformed content model must not eat the machine.
@@ -1690,8 +1855,20 @@ fn a_block_element_closes_an_open_paragraph() {
 #[test]
 fn a_malformed_content_model_terminates() {
     for model in [
-        "(a & b)?", "(a b)", "(&)", "((((", "(a|", "(a,,b)", "(", "()",
-        "(#PCDATA|a)*", "(a,b,c)+", "(a**)", "(|)", "(a|)", "(~)",
+        "(a & b)?",
+        "(a b)",
+        "(&)",
+        "((((",
+        "(a|",
+        "(a,,b)",
+        "(",
+        "()",
+        "(#PCDATA|a)*",
+        "(a,b,c)+",
+        "(a**)",
+        "(|)",
+        "(a|)",
+        "(~)",
     ] {
         let src = format!("<!DOCTYPE doc [\n<!ELEMENT doc {model}>\n]>\n<doc></doc>");
         // Either verdict is fine. Returning at all is the point.
@@ -1711,14 +1888,35 @@ fn a_malformed_content_model_terminates() {
 fn malformed_declarations_are_rejected() {
     let bad = [
         // Entity declarations.
-        ("no space after entity name", "<!DOCTYPE d [<!ENTITY foo\"text\">]><d/>"),
-        ("PUBLIC needs two literals", "<!DOCTYPE d [<!ENTITY e PUBLIC \"only one\">]><d/>"),
-        ("no space between literals", "<!DOCTYPE d [<!ENTITY e PUBLIC \"a\"\"b\">]><d/>"),
-        ("SGML comment in a decl", "<!DOCTYPE d [<!ENTITY e \"v\" -- c -->]><d/>"),
+        (
+            "no space after entity name",
+            "<!DOCTYPE d [<!ENTITY foo\"text\">]><d/>",
+        ),
+        (
+            "PUBLIC needs two literals",
+            "<!DOCTYPE d [<!ENTITY e PUBLIC \"only one\">]><d/>",
+        ),
+        (
+            "no space between literals",
+            "<!DOCTYPE d [<!ENTITY e PUBLIC \"a\"\"b\">]><d/>",
+        ),
+        (
+            "SGML comment in a decl",
+            "<!DOCTYPE d [<!ENTITY e \"v\" -- c -->]><d/>",
+        ),
         // Attribute-list declarations.
-        ("comma in an enumeration", "<!DOCTYPE d [<!ATTLIST d a (foo,bar) #IMPLIED>]><d/>"),
-        ("unquoted default value", "<!DOCTYPE d [<!ATTLIST d a NMTOKEN v1>]><d/>"),
-        ("NAME is not an AttType", "<!DOCTYPE d [<!ATTLIST d a NAME #IMPLIED>]><d/>"),
+        (
+            "comma in an enumeration",
+            "<!DOCTYPE d [<!ATTLIST d a (foo,bar) #IMPLIED>]><d/>",
+        ),
+        (
+            "unquoted default value",
+            "<!DOCTYPE d [<!ATTLIST d a NMTOKEN v1>]><d/>",
+        ),
+        (
+            "NAME is not an AttType",
+            "<!DOCTYPE d [<!ATTLIST d a NAME #IMPLIED>]><d/>",
+        ),
     ];
     for (what, src) in bad {
         assert!(
@@ -1768,18 +1966,29 @@ fn the_doctype_survives_a_round_trip() {
     );
     let doc = xml_read_memory(src.as_bytes(), None, None, default_parse_options()).unwrap();
     let out = String::from_utf8(xml_save_doc(&doc, 0)).unwrap();
-    assert!(out.contains("<!DOCTYPE cat ["), "no doctype in output:\n{out}");
-    assert!(out.contains("<!ENTITY co \"Example Ltd\">"), "subset lost:\n{out}");
+    assert!(
+        out.contains("<!DOCTYPE cat ["),
+        "no doctype in output:\n{out}"
+    );
+    assert!(
+        out.contains("<!ENTITY co \"Example Ltd\">"),
+        "subset lost:\n{out}"
+    );
     // And it must still parse, with the entity still declared.
     let again = xml_read_memory(out.as_bytes(), None, None, default_parse_options()).unwrap();
-    assert!(String::from_utf8(xml_save_doc(&again, 0)).unwrap().contains("<!ENTITY co"));
+    assert!(String::from_utf8(xml_save_doc(&again, 0))
+        .unwrap()
+        .contains("<!ENTITY co"));
 
     // External identifiers round-trip too.
     let ext = "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\" \
                \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd\">\n<html/>";
     let d = xml_read_memory(ext.as_bytes(), None, None, default_parse_options()).unwrap();
     let o = String::from_utf8(xml_save_doc(&d, 0)).unwrap();
-    assert!(o.contains("PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\""), "external id lost:\n{o}");
+    assert!(
+        o.contains("PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\""),
+        "external id lost:\n{o}"
+    );
     // XHTML serializes empty elements as `<html />`, with the space, so that
     // pre-XML HTML parsers do not read the slash as part of the name.
     assert!(o.contains("<html />"), "not XHTML empty-tag form:\n{o}");
@@ -1829,7 +2038,10 @@ fn indentation_is_capped_like_c() {
         .map(|l| l.len() - l.trim_start().len())
         .max()
         .unwrap();
-    assert_eq!(deepest, 60, "indent should cap at 60 columns, got {deepest}");
+    assert_eq!(
+        deepest, 60,
+        "indent should cap at 60 columns, got {deepest}"
+    );
 }
 
 /// Completing attributes from ATTLIST defaults is opt-in, as it is in C.
@@ -1845,7 +2057,10 @@ fn attlist_defaults_are_opt_in_like_c() {
     let plain = xml_read_memory(src, None, None, default_parse_options()).unwrap();
     let out = String::from_utf8(xml_save_doc(&plain, 0)).unwrap();
     // The serialized DOCTYPE carries the word too, so look at the element.
-    assert!(out.contains("<e/>"), "a plain parse must not add defaults:\n{out}");
+    assert!(
+        out.contains("<e/>"),
+        "a plain parse must not add defaults:\n{out}"
+    );
 
     let with = xml_read_memory(
         src,
@@ -1866,7 +2081,10 @@ fn attlist_defaults_are_opt_in_like_c() {
     )
     .unwrap();
     let out = String::from_utf8(xml_save_doc(&valid, 0)).unwrap();
-    assert!(out.contains("<e/>"), "--valid must not add defaults:\n{out}");
+    assert!(
+        out.contains("<e/>"),
+        "--valid must not add defaults:\n{out}"
+    );
 }
 
 /// The entity graph in a DTD has well-formedness constraints of its own.
@@ -1949,16 +2167,22 @@ fn valid_documents_that_used_to_be_rejected() {
 #[test]
 fn entity_replacement_that_is_markup_becomes_markup() {
     let opts = default_parse_options();
-    let text_of = |d: &rusty_xml::XmlDoc| -> String {
-        String::from_utf8(xml_save_doc(d, 0)).unwrap()
-    };
+    let text_of =
+        |d: &rusty_xml::XmlDoc| -> String { String::from_utf8(xml_save_doc(d, 0)).unwrap() };
 
     // Markup written directly.
     let d = xml_read_memory(
         b"<!DOCTYPE d [<!ENTITY e \"<b>x</b>\">]><d>&e;</d>",
-        None, None, opts,
-    ).unwrap();
-    assert!(text_of(&d).contains("<d><b>x</b></d>"), "not spliced: {}", text_of(&d));
+        None,
+        None,
+        opts,
+    )
+    .unwrap();
+    assert!(
+        text_of(&d).contains("<d><b>x</b></d>"),
+        "not spliced: {}",
+        text_of(&d)
+    );
 
     // Markup arriving by character reference -- expanded at declaration time,
     // so it IS markup.
@@ -1966,17 +2190,33 @@ fn entity_replacement_that_is_markup_becomes_markup() {
         b"<!DOCTYPE d [<!ELEMENT d (foo)><!ELEMENT foo EMPTY><!ENTITY e \"&#60;foo/>\">]><d>&e;</d>",
         None, None, opts,
     ).unwrap();
-    assert!(text_of(&d).contains("<foo/>"), "charref markup not spliced: {}", text_of(&d));
-    assert!(rusty_xml::xml_validate_document(&d).is_ok(), "validation should see the element");
+    assert!(
+        text_of(&d).contains("<foo/>"),
+        "charref markup not spliced: {}",
+        text_of(&d)
+    );
+    assert!(
+        rusty_xml::xml_validate_document(&d).is_ok(),
+        "validation should see the element"
+    );
 
     // A predefined reference is bypassed and stays a character.
     let d = xml_read_memory(
         b"<!DOCTYPE d [<!ENTITY e \"&lt;AB&gt;\">]><d>&e;</d>",
-        None, None, opts,
-    ).unwrap();
+        None,
+        None,
+        opts,
+    )
+    .unwrap();
     let out = text_of(&d);
-    assert!(out.contains("&lt;AB&gt;"), "predefined ref treated as markup: {out}");
-    assert!(!out.contains("<AB>"), "predefined ref treated as markup: {out}");
+    assert!(
+        out.contains("&lt;AB&gt;"),
+        "predefined ref treated as markup: {out}"
+    );
+    assert!(
+        !out.contains("<AB>"),
+        "predefined ref treated as markup: {out}"
+    );
 
     // Replacement text has to be well formed in its own right.
     for bad in [
@@ -2102,7 +2342,10 @@ fn notations_must_be_declared() {
     let invalid = |src: &str| {
         let d = xml_read_memory(src.as_bytes(), None, None, opts)
             .unwrap_or_else(|e| panic!("should parse: {src}\n{e}"));
-        assert!(rusty_xml::xml_validate_document(&d).is_err(), "should be invalid: {src}");
+        assert!(
+            rusty_xml::xml_validate_document(&d).is_err(),
+            "should be invalid: {src}"
+        );
     };
     invalid("<!DOCTYPE p [<!ELEMENT p EMPTY><!ENTITY b SYSTEM \"u\" NDATA Missing>]><p/>");
     invalid("<!DOCTYPE p [<!ELEMENT p EMPTY><!ATTLIST p a NOTATION (nope) #IMPLIED>]><p/>");
@@ -2146,9 +2389,15 @@ fn tokenized_attribute_values_are_normalized() {
     let doc = xml_read_memory(src, None, None, default_parse_options()).unwrap();
     let out = String::from_utf8(xml_save_doc(&doc, 0)).unwrap();
     assert!(out.contains("id=\"x y\""), "ID not normalized:\n{out}");
-    assert!(out.contains("n=\"a b c\""), "NMTOKENS not normalized:\n{out}");
+    assert!(
+        out.contains("n=\"a b c\""),
+        "NMTOKENS not normalized:\n{out}"
+    );
     // CDATA is left exactly as the parser produced it.
-    assert!(out.contains("c=\"  keep  me  \""), "CDATA was normalized:\n{out}");
+    assert!(
+        out.contains("c=\"  keep  me  \""),
+        "CDATA was normalized:\n{out}"
+    );
 }
 
 /// A parameter entity reference in the subset changes what "Entity Declared"
@@ -2193,24 +2442,49 @@ fn whitespace_provenance_decides_ignorability() {
         rusty_xml::xml_validate_document(&d).is_ok()
     };
     // An entity whose value is whitespace: ignorable, so valid.
-    assert!(verdict("<!DOCTYPE foo [<!ELEMENT foo (foo*)><!ENTITY s \" \">]>\
-                     <foo><foo/>&s;<foo/></foo>"), "literal-space entity should be valid");
+    assert!(
+        verdict(
+            "<!DOCTYPE foo [<!ELEMENT foo (foo*)><!ENTITY s \" \">]>\
+                     <foo><foo/>&s;<foo/></foo>"
+        ),
+        "literal-space entity should be valid"
+    );
     // Same, where the entity value used a character reference -- resolved when
     // the declaration was read, so the replacement is a space.
-    assert!(verdict("<!DOCTYPE foo [<!ELEMENT foo (foo*)><!ENTITY s \"&#32;\">]>\
-                     <foo><foo/>&s;<foo/></foo>"), "charref-in-value should be valid");
+    assert!(
+        verdict(
+            "<!DOCTYPE foo [<!ELEMENT foo (foo*)><!ENTITY s \"&#32;\">]>\
+                     <foo><foo/>&s;<foo/></foo>"
+        ),
+        "charref-in-value should be valid"
+    );
     // A character reference in the document itself: character data.
-    assert!(!verdict("<!DOCTYPE foo [<!ELEMENT foo (foo*)>]>\
-                      <foo><foo/>&#32;<foo/></foo>"), "charref in content should be invalid");
+    assert!(
+        !verdict(
+            "<!DOCTYPE foo [<!ELEMENT foo (foo*)>]>\
+                      <foo><foo/>&#32;<foo/></foo>"
+        ),
+        "charref in content should be invalid"
+    );
     // An entity whose replacement TEXT is literally `&#32;`, so the reference
     // is read in content when the entity is used.
-    assert!(!verdict("<!DOCTYPE foo [<!ELEMENT foo (foo*)><!ENTITY s \"&#38;#32;\">]>\
-                      <foo><foo/>&s;<foo/></foo>"), "charref via replacement should be invalid");
+    assert!(
+        !verdict(
+            "<!DOCTYPE foo [<!ELEMENT foo (foo*)><!ENTITY s \"&#38;#32;\">]>\
+                      <foo><foo/>&s;<foo/></foo>"
+        ),
+        "charref via replacement should be invalid"
+    );
 
     // An entity reference is content even when it expands to nothing.
-    assert!(!verdict("<!DOCTYPE foo [<!ELEMENT foo EMPTY><!ENTITY e \"\">]><foo>&e;</foo>"),
-            "EMPTY element with an entity reference should be invalid");
-    assert!(verdict("<!DOCTYPE foo [<!ELEMENT foo EMPTY>]><foo/>"), "EMPTY should still be valid");
+    assert!(
+        !verdict("<!DOCTYPE foo [<!ELEMENT foo EMPTY><!ENTITY e \"\">]><foo>&e;</foo>"),
+        "EMPTY element with an entity reference should be invalid"
+    );
+    assert!(
+        verdict("<!DOCTYPE foo [<!ELEMENT foo EMPTY>]><foo/>"),
+        "EMPTY should still be valid"
+    );
 }
 
 /// List-typed attribute values separate on #x20 and nothing else.
@@ -2225,16 +2499,25 @@ fn list_attributes_split_on_space_only() {
     let d = xml_read_memory(
         b"<!DOCTYPE f [<!ELEMENT f ANY><!ATTLIST f bar NMTOKENS #IMPLIED>]>\
           <f bar=\"abc&#9;xyz\"/>",
-        None, None, opts,
-    ).unwrap();
-    assert!(rusty_xml::xml_validate_document(&d).is_err(), "referenced tab should not separate");
+        None,
+        None,
+        opts,
+    )
+    .unwrap();
+    assert!(
+        rusty_xml::xml_validate_document(&d).is_err(),
+        "referenced tab should not separate"
+    );
 
     // Literal whitespace does separate, and the value normalizes.
     let d = xml_read_memory(
         b"<!DOCTYPE f [<!ELEMENT f ANY><!ATTLIST f bar NMTOKENS #IMPLIED>]>\
           <f bar=\"  abc\txyz  \"/>",
-        None, None, opts,
-    ).unwrap();
+        None,
+        None,
+        opts,
+    )
+    .unwrap();
     rusty_xml::xml_validate_document(&d).expect("literal whitespace should separate");
     let out = String::from_utf8(xml_save_doc(&d, 0)).unwrap();
     assert!(out.contains("bar=\"abc xyz\""), "not normalized: {out}");
@@ -2243,8 +2526,11 @@ fn list_attributes_split_on_space_only() {
     let d = xml_read_memory(
         b"<!DOCTYPE f [<!ELEMENT f ANY><!ATTLIST f bar NMTOKENS \" 1  \tx \t\">]>\
           <f/>",
-        None, None, opts | rusty_xml::XML_PARSE_DTDATTR,
-    ).unwrap();
+        None,
+        None,
+        opts | rusty_xml::XML_PARSE_DTDATTR,
+    )
+    .unwrap();
     rusty_xml::xml_validate_document(&d).expect("default should normalize too");
 }
 
@@ -2257,17 +2543,25 @@ fn id_values_are_ncnames() {
     let opts = default_parse_options();
     let d = xml_read_memory(
         b"<!DOCTYPE f [<!ELEMENT f ANY><!ATTLIST f id ID #REQUIRED>]><f id=\"a:b\"/>",
-        None, None, opts,
-    ).unwrap();
-    assert!(rusty_xml::xml_validate_document(&d).is_err(), "colon in an ID should be invalid");
+        None,
+        None,
+        opts,
+    )
+    .unwrap();
+    assert!(
+        rusty_xml::xml_validate_document(&d).is_err(),
+        "colon in an ID should be invalid"
+    );
 
     let d = xml_read_memory(
         b"<!DOCTYPE f [<!ELEMENT f ANY><!ATTLIST f id ID #REQUIRED>]><f id=\"ab\"/>",
-        None, None, opts,
-    ).unwrap();
+        None,
+        None,
+        opts,
+    )
+    .unwrap();
     rusty_xml::xml_validate_document(&d).expect("a plain NCName is fine");
 }
-
 
 /// A declared encoding that contradicts the byte-order mark is reported.
 ///
@@ -2287,7 +2581,9 @@ fn a_lying_encoding_declaration_is_reported() {
     let doc = xml_read_memory(&bytes, None, None, default_parse_options())
         .expect("must still parse -- the mark is authoritative");
     assert!(
-        doc.warnings.iter().any(|w| w.contains("doesn't match auto-detected")),
+        doc.warnings
+            .iter()
+            .any(|w| w.contains("doesn't match auto-detected")),
         "no mismatch reported: {:?}",
         doc.warnings
     );
@@ -2295,7 +2591,11 @@ fn a_lying_encoding_declaration_is_reported() {
     // An honest declaration says nothing.
     let plain = b"<?xml version='1.0' encoding='utf-8'?><x/>";
     let doc = xml_read_memory(plain, None, None, default_parse_options()).unwrap();
-    assert!(doc.warnings.is_empty(), "false positive: {:?}", doc.warnings);
+    assert!(
+        doc.warnings.is_empty(),
+        "false positive: {:?}",
+        doc.warnings
+    );
 }
 
 /// Namespace violations are reported, never fatal.
@@ -2352,8 +2652,18 @@ fn namespace_violations_are_reported_not_fatal() {
     assert!(xml_read_memory(b"<foo a=\"1\" a=\"2\"/>", None, None, opts).is_err());
 
     // A well-formed namespaced document reports nothing.
-    let d = xml_read_memory(b"<r xmlns:p=\"urn:x\"><p:e p:a=\"1\"/></r>", None, None, opts).unwrap();
-    assert!(d.namespace_errors.is_empty(), "false positive: {:?}", d.namespace_errors);
+    let d = xml_read_memory(
+        b"<r xmlns:p=\"urn:x\"><p:e p:a=\"1\"/></r>",
+        None,
+        None,
+        opts,
+    )
+    .unwrap();
+    assert!(
+        d.namespace_errors.is_empty(),
+        "false positive: {:?}",
+        d.namespace_errors
+    );
 }
 
 /// #27: with no BOM and no `encoding` argument, the input encoding is decided
@@ -2429,6 +2739,11 @@ fn html_input_encoding_is_decided_as_libxml2_decides_it() {
         (b"<meta charset=\"windows-1251\"><p>\xC0", "<p>\u{410}</p>"),
     ];
     for (input, expected) in cases {
-        assert_eq!(body(input), *expected, "input {:?}", String::from_utf8_lossy(input));
+        assert_eq!(
+            body(input),
+            *expected,
+            "input {:?}",
+            String::from_utf8_lossy(input)
+        );
     }
 }

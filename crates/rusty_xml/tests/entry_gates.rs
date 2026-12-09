@@ -10,11 +10,12 @@
 //! reader, `xml_parse_dtd`, XInclude.
 
 use rusty_xml::{
-    default_parse_options, html_read_memory_with, HTML_PARSE_IGNORE_ENC, SaxHandler, XML_PARSE_IGNORE_ENC, xml_create_push_parser_ctxt, xml_ctxt_set_max_depth, xml_parse_chunk,
-    xml_parse_chunk_interruptible, xml_parse_dtd, xml_parse_dtd_with, xml_read_memory,
-    xml_read_memory_with, xml_reader_for_memory_with, xml_sax_parse_memory_with,
-    xml_xinclude_process_with, ParseSettings, NullSax, XmlDoc, XmlError, XmlSaxParser,
-    XML_ERR_INVALID_ENCODING, XML_ERR_USER_STOP, XML_PARSE_NO_TREE,
+    default_parse_options, html_read_memory_with, xml_create_push_parser_ctxt,
+    xml_ctxt_set_max_depth, xml_parse_chunk, xml_parse_chunk_interruptible, xml_parse_dtd,
+    xml_parse_dtd_with, xml_read_memory, xml_read_memory_with, xml_reader_for_memory_with,
+    xml_sax_parse_memory_with, xml_xinclude_process_with, NullSax, ParseSettings, SaxHandler,
+    XmlDoc, XmlError, XmlSaxParser, HTML_PARSE_IGNORE_ENC, XML_ERR_INVALID_ENCODING,
+    XML_ERR_USER_STOP, XML_PARSE_IGNORE_ENC, XML_PARSE_NO_TREE,
 };
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -40,11 +41,21 @@ fn xml_entries() -> Vec<(&'static str, XmlEntry)> {
             static P: std::cell::RefCell<XmlSaxParser> = std::cell::RefCell::new(XmlSaxParser::new());
         }
         let o = default_parse_options() | XML_PARSE_NO_TREE;
-        P.with(|p| p.borrow_mut().parse_memory_with(b, o, &mut NullSax, s).map(drop))
+        P.with(|p| {
+            p.borrow_mut()
+                .parse_memory_with(b, o, &mut NullSax, s)
+                .map(drop)
+        })
     }
     fn reader(b: &[u8], s: &ParseSettings<'_>) -> Result<(), XmlError> {
-        xml_reader_for_memory_with(b, None, None, default_parse_options(), &ParseSettings::from(*s))
-            .map(drop)
+        xml_reader_for_memory_with(
+            b,
+            None,
+            None,
+            default_parse_options(),
+            &ParseSettings::from(*s),
+        )
+        .map(drop)
     }
     fn xinclude(b: &[u8], s: &ParseSettings<'_>) -> Result<(), XmlError> {
         // The document under test arrives through an include.
@@ -56,13 +67,17 @@ fn xml_entries() -> Vec<(&'static str, XmlEntry)> {
         )
         .unwrap();
         let body = b.to_vec();
-        xml_xinclude_process_with(&mut doc, |_| Ok(body.clone()), &ParseSettings::from(*s)).map(drop)
+        xml_xinclude_process_with(&mut doc, |_| Ok(body.clone()), &ParseSettings::from(*s))
+            .map(drop)
     }
     vec![
         ("xml_read_memory_with", tree as XmlEntry),
         ("xml_sax_parse_memory_with", sax),
         ("xml_sax_parse_memory_with + NO_TREE", sax_no_tree),
-        ("XmlSaxParser::parse_memory_with (reused) + NO_TREE", sax_reused),
+        (
+            "XmlSaxParser::parse_memory_with (reused) + NO_TREE",
+            sax_reused,
+        ),
         ("xml_reader_for_memory_with", reader),
         ("xml_xinclude_process_with (included document)", xinclude),
     ]
@@ -70,7 +85,10 @@ fn xml_entries() -> Vec<(&'static str, XmlEntry)> {
 
 /// Push takes its settings from the context; it is run where the case does
 /// not need a custom setting.
-fn push(b: &[u8], interrupt: Option<&dyn rusty_xml::Interrupt>) -> Result<Option<XmlDoc>, XmlError> {
+fn push(
+    b: &[u8],
+    interrupt: Option<&dyn rusty_xml::Interrupt>,
+) -> Result<Option<XmlDoc>, XmlError> {
     let mut ctxt = xml_create_push_parser_ctxt(&[], None, None, default_parse_options());
     for ch in b.chunks(64 * 1024) {
         match interrupt {
@@ -111,11 +129,20 @@ fn gate_depth_cap() {
     let capped = ParseSettings::new().with_max_depth(10);
     let uncapped = ParseSettings::new().with_max_depth(-1);
     for (name, entry) in xml_entries() {
-        assert!(entry(&nested(5_000), &default).is_ok(), "{name}: 5,000 is the default cap");
+        assert!(
+            entry(&nested(5_000), &default).is_ok(),
+            "{name}: 5,000 is the default cap"
+        );
         let e = entry(&nested(5_001), &default).unwrap_err();
         assert!(e.message.contains("nesting"), "{name}: {e}");
-        assert!(entry(&nested(10), &capped).is_ok(), "{name}: at a custom cap");
-        assert!(entry(&nested(11), &capped).is_err(), "{name}: past a custom cap");
+        assert!(
+            entry(&nested(10), &capped).is_ok(),
+            "{name}: at a custom cap"
+        );
+        assert!(
+            entry(&nested(11), &capped).is_err(),
+            "{name}: past a custom cap"
+        );
         assert!(entry(&nested(6_000), &uncapped).is_ok(), "{name}: no cap");
     }
     // Push: the same three, the cap set on the context (#92).
@@ -132,7 +159,10 @@ fn gate_depth_cap() {
     };
     assert!(push_capped(10, 10).is_ok(), "push: at a custom cap");
     let e = push_capped(11, 10).unwrap_err();
-    assert!(e.message.contains("nesting"), "push: past a custom cap: {e}");
+    assert!(
+        e.message.contains("nesting"),
+        "push: past a custom cap: {e}"
+    );
     assert!(push_capped(6_000, -1).is_ok(), "push: no cap");
     // HTML: libxml2's 256 by default, a custom cap, and none.
     let html = |n: usize, s: &ParseSettings<'_>| {
@@ -141,8 +171,12 @@ fn gate_depth_cap() {
     };
     assert!(html(254, &ParseSettings::new()).warnings.is_empty());
     assert!(!html(255, &ParseSettings::new()).warnings.is_empty());
-    assert!(!html(9, &ParseSettings::new().with_max_depth(10)).warnings.is_empty());
-    assert!(html(1_000, &ParseSettings::new().with_max_depth(-1)).warnings.is_empty());
+    assert!(!html(9, &ParseSettings::new().with_max_depth(10))
+        .warnings
+        .is_empty());
+    assert!(html(1_000, &ParseSettings::new().with_max_depth(-1))
+        .warnings
+        .is_empty());
 }
 
 // ---- many attributes -----------------------------------------------------
@@ -156,12 +190,19 @@ fn gate_many_attributes() {
     let xml = format!("<r{attrs}/>");
     let t = Instant::now();
     for (name, entry) in xml_entries() {
-        assert!(entry(xml.as_bytes(), &ParseSettings::new()).is_ok(), "{name}");
+        assert!(
+            entry(xml.as_bytes(), &ParseSettings::new()).is_ok(),
+            "{name}"
+        );
     }
     assert!(push(xml.as_bytes(), None).is_ok());
     let h = html_read_memory_with(xml.as_bytes(), None, None, 0, &ParseSettings::new()).unwrap();
     assert!(h.len() > 100_000);
-    assert!(t.elapsed() < Duration::from_secs(60), "took {:?}", t.elapsed());
+    assert!(
+        t.elapsed() < Duration::from_secs(60),
+        "took {:?}",
+        t.elapsed()
+    );
 }
 
 /// What an included document carries arrives whole: XInclude's copy dropped
@@ -203,23 +244,36 @@ fn gate_interrupt_part_way() {
         assert!(polls.get() >= 5, "{name}: polled {} times", polls.get());
     }
     let (f, _) = fires_on(5);
-    assert_eq!(push(big.as_bytes(), Some(&f)).unwrap_err().code, XML_ERR_USER_STOP);
+    assert_eq!(
+        push(big.as_bytes(), Some(&f)).unwrap_err().code,
+        XML_ERR_USER_STOP
+    );
     let (f, _) = fires_on(5);
     let s = ParseSettings::new().with_interrupt(&f);
     let e = html_read_memory_with(big.as_bytes(), None, None, 0, &s).unwrap_err();
     assert_eq!(e.code, XML_ERR_USER_STOP);
 
     // DTD loading: polled per declaration.
-    let dtd: String = (0..20_000).map(|i| format!("<!ELEMENT e{i} EMPTY>\n")).collect();
+    let dtd: String = (0..20_000)
+        .map(|i| format!("<!ELEMENT e{i} EMPTY>\n"))
+        .collect();
     let (f, polls) = fires_on(5);
     let s = ParseSettings::new().with_interrupt(&f);
     let e = xml_parse_dtd_with(dtd.as_bytes(), None, None, &s).unwrap_err();
     assert_eq!(e.code, XML_ERR_USER_STOP);
     assert!(polls.get() >= 5);
-    assert_eq!(xml_parse_dtd(dtd.as_bytes(), None, None).unwrap().elements.len(), 20_000);
+    assert_eq!(
+        xml_parse_dtd(dtd.as_bytes(), None, None)
+            .unwrap()
+            .elements
+            .len(),
+        20_000
+    );
 
     // XInclude: polled between includes.
-    let includes: String = (0..10).map(|i| format!("<xi:include href=\"{i}\"/>")).collect();
+    let includes: String = (0..10)
+        .map(|i| format!("<xi:include href=\"{i}\"/>"))
+        .collect();
     let src = format!("<r xmlns:xi=\"http://www.w3.org/2001/XInclude\">{includes}</r>");
     let mut doc = xml_read_memory(src.as_bytes(), None, None, default_parse_options()).unwrap();
     let (f, _) = fires_on(3);
@@ -258,7 +312,10 @@ fn gate_encodings() {
     // DTD: a text declaration, versioned or not, and its encoding.
     let dtd = b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<!ENTITY e \"caf\xe9\">\n";
     let parsed = xml_parse_dtd(dtd, None, None).unwrap();
-    assert_eq!(parsed.entities.get("e").map(String::as_str), Some("caf\u{e9}"));
+    assert_eq!(
+        parsed.entities.get("e").map(String::as_str),
+        Some("caf\u{e9}")
+    );
     assert!(xml_parse_dtd(b"<?xml encoding=\"UTF-8\"?>\n<!ENTITY e \"x\">", None, None).is_ok());
     // DTD: invalid UTF-8 with nothing declared is refused, as by libxml2.
     let e = xml_parse_dtd(b"<!ENTITY e \"caf\xe9\">\n", None, None).unwrap_err();
@@ -309,7 +366,11 @@ fn gate_encoding_override_and_ignore_enc() {
     for (enc, opts, want, reported) in cases {
         let row = format!("encoding {enc:?}, options {opts:#x}");
         let d = xml_read_memory(b, None, enc, opts).unwrap();
-        assert_eq!((text(&d).as_str(), d.encoding.as_deref()), (want, reported), "tree: {row}");
+        assert_eq!(
+            (text(&d).as_str(), d.encoding.as_deref()),
+            (want, reported),
+            "tree: {row}"
+        );
         let r = rusty_xml::XmlTextReader::xml_reader_for_memory(b, None, enc, opts).unwrap();
         drop(r);
         // Push, streamed in small chunks and buffered whole.

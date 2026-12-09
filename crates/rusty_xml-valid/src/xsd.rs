@@ -3,7 +3,7 @@
 use crate::interrupt::{NoPoll, Poll};
 use crate::ValidError;
 use rusty_xml_parser::{default_parse_options, xml_read_memory};
-use rusty_xml_tree::{InterruptPoll, ParseSettings, NodeId, NodeKind, Walk, XmlDoc};
+use rusty_xml_tree::{InterruptPoll, NodeId, NodeKind, ParseSettings, Walk, XmlDoc};
 use std::cell::Cell;
 use std::collections::HashMap;
 
@@ -63,7 +63,8 @@ pub fn xml_schema_validate_doc_with(
 
 fn schema_validate<P: Poll>(xsd: &[u8], doc: &XmlDoc, poll: &mut P) -> Result<(), ValidError> {
     poll.check()?;
-    let sdoc = xml_read_memory(xsd, None, None, default_parse_options()).map_err(|e| e.to_string())?;
+    let sdoc =
+        xml_read_memory(xsd, None, None, default_parse_options()).map_err(|e| e.to_string())?;
     poll.check()?;
     let schema = compile(&sdoc)?;
     let root = doc.xml_doc_get_root_element().ok_or("no root")?;
@@ -107,7 +108,9 @@ fn compile(doc: &XmlDoc) -> Result<Schema, String> {
         },
     );
     if too_deep {
-        return Err(format!("XML Schema nested deeper than {MAX_SCHEMA_DEPTH} levels"));
+        return Err(format!(
+            "XML Schema nested deeper than {MAX_SCHEMA_DEPTH} levels"
+        ));
     }
     let mut elements = HashMap::new();
     let mut c = doc.first_child(root);
@@ -228,7 +231,11 @@ fn check_element<'s, P: Poll>(
         Start,
         /// Inside a sequence: the part being matched, the next child, and how
         /// many children the part has taken so far.
-        Seq { part: usize, i: usize, seen: u32 },
+        Seq {
+            part: usize,
+            i: usize,
+            seen: u32,
+        },
         Done,
     }
     struct Frame<'s> {
@@ -268,7 +275,13 @@ fn check_element<'s, P: Poll>(
                         }
                         f.phase = Phase::Done;
                     }
-                    Content::Sequence(_) => f.phase = Phase::Seq { part: 0, i: 0, seen: 0 },
+                    Content::Sequence(_) => {
+                        f.phase = Phase::Seq {
+                            part: 0,
+                            i: 0,
+                            seen: 0,
+                        }
+                    }
                     Content::Choice(alts) => {
                         if f.kids.len() != 1 {
                             return Err("choice expects one child".into());
@@ -305,7 +318,11 @@ fn check_element<'s, P: Poll>(
                 if !full && i < f.kids.len() && doc.name(f.kids[i]) == p.name {
                     let kid = f.kids[i];
                     let sub = schema.elements.get(&p.name).unwrap_or(p);
-                    f.phase = Phase::Seq { part, i: i + 1, seen: seen + 1 };
+                    f.phase = Phase::Seq {
+                        part,
+                        i: i + 1,
+                        seen: seen + 1,
+                    };
                     stack.push(Frame {
                         id: kid,
                         decl: sub,
@@ -316,7 +333,11 @@ fn check_element<'s, P: Poll>(
                     if seen < p.min {
                         return Err(format!("need {} of {}", p.min, p.name).into());
                     }
-                    f.phase = Phase::Seq { part: part + 1, i, seen: 0 };
+                    f.phase = Phase::Seq {
+                        part: part + 1,
+                        i,
+                        seen: 0,
+                    };
                 }
             }
             Phase::Done => {

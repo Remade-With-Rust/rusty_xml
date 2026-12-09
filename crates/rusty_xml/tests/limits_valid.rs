@@ -12,8 +12,13 @@ fn parse(src: &str) -> XmlDoc {
 }
 
 fn parse_huge(src: &str) -> XmlDoc {
-    xml_read_memory(src.as_bytes(), None, None, default_parse_options() | XML_PARSE_HUGE)
-        .expect("parses")
+    xml_read_memory(
+        src.as_bytes(),
+        None,
+        None,
+        default_parse_options() | XML_PARSE_HUGE,
+    )
+    .expect("parses")
 }
 
 /// Run `f` on a thread with a 1 MB stack, the size of a Windows main thread,
@@ -46,7 +51,11 @@ fn dtd_star_over_a_repeatable_body_is_not_exponential() {
         let doc = parse(&src);
         let t = Instant::now();
         xml_validate_document(&doc).expect("valid");
-        assert!(t.elapsed() < Duration::from_secs(2), "{n} children took {:?}", t.elapsed());
+        assert!(
+            t.elapsed() < Duration::from_secs(2),
+            "{n} children took {:?}",
+            t.elapsed()
+        );
     }
 }
 
@@ -67,7 +76,11 @@ fn dtd_content_models_still_match_and_mismatch() {
             "<!DOCTYPE r [<!ELEMENT r {model}><!ELEMENT a EMPTY><!ELEMENT b EMPTY>\
              <!ELEMENT c EMPTY><!ELEMENT d EMPTY>]><r>{kids}</r>"
         );
-        assert_eq!(xml_validate_document(&parse(&src)).is_ok(), ok, "{model} {kids}");
+        assert_eq!(
+            xml_validate_document(&parse(&src)).is_ok(),
+            ok,
+            "{model} {kids}"
+        );
     }
 }
 
@@ -75,11 +88,26 @@ fn dtd_content_models_still_match_and_mismatch() {
 fn dtd_non_deterministic_models_are_reported_as_libxml2_reports_them() {
     // Every message is xmllint 2.15.3's own text for the same document.
     let cases: &[(&str, Option<&str>)] = &[
-        ("(a|(a,a))*", Some("Content model of r is not deterministic: (a | (a , a))*")),
-        ("(a|a)", Some("Content model of r is not deterministic: (a | a)")),
-        ("((a,b)|(a,c))", Some("Content model of r is not deterministic: ((a , b) | (a , c))")),
-        ("(a*,a)", Some("Content model of r is not deterministic: (a* , a)")),
-        ("((a?),a?)*", Some("Content model of r is not deterministic: (a? , a?)*")),
+        (
+            "(a|(a,a))*",
+            Some("Content model of r is not deterministic: (a | (a , a))*"),
+        ),
+        (
+            "(a|a)",
+            Some("Content model of r is not deterministic: (a | a)"),
+        ),
+        (
+            "((a,b)|(a,c))",
+            Some("Content model of r is not deterministic: ((a , b) | (a , c))"),
+        ),
+        (
+            "(a*,a)",
+            Some("Content model of r is not deterministic: (a* , a)"),
+        ),
+        (
+            "((a?),a?)*",
+            Some("Content model of r is not deterministic: (a? , a?)*"),
+        ),
         // libxml2 merges the states of these, so it accepts them.
         ("(a|a)*", None),
         ("((a|b|a)*,c)", None),
@@ -139,21 +167,45 @@ fn fires_after(n: u32) -> (impl Fn() -> bool, std::rc::Rc<Cell<u32>>) {
 fn an_interrupt_that_has_fired_stops_every_call() {
     let set = AtomicBool::new(true);
     let doc = big_dtd_doc();
-    assert_eq!(xml_validate_document_with(&doc, &ParseSettings::new().with_interrupt(&set)), Err(ValidError::Interrupted));
-    assert!(xml_validate_dtd_with(&doc, doc.dtd.as_ref().unwrap(), &ParseSettings::new().with_interrupt(&set))
-        .unwrap_err()
-        .is_interrupted());
     assert_eq!(
-        xml_c14n_doc_dump_memory_with(&doc, false, false, &ParseSettings::new().with_interrupt(&set)),
+        xml_validate_document_with(&doc, &ParseSettings::new().with_interrupt(&set)),
         Err(ValidError::Interrupted)
     );
-    assert_eq!(xml_save_doc_with(&doc, 0, &ParseSettings::new().with_interrupt(&set)), Err(Interrupted));
+    assert!(xml_validate_dtd_with(
+        &doc,
+        doc.dtd.as_ref().unwrap(),
+        &ParseSettings::new().with_interrupt(&set)
+    )
+    .unwrap_err()
+    .is_interrupted());
+    assert_eq!(
+        xml_c14n_doc_dump_memory_with(
+            &doc,
+            false,
+            false,
+            &ParseSettings::new().with_interrupt(&set)
+        ),
+        Err(ValidError::Interrupted)
+    );
+    assert_eq!(
+        xml_save_doc_with(&doc, 0, &ParseSettings::new().with_interrupt(&set)),
+        Err(Interrupted)
+    );
     let rng = br#"<element name="r" xmlns="http://relaxng.org/ns/structure/1.0"><zeroOrMore><element name="a"><text/></element></zeroOrMore></element>"#;
-    assert_eq!(xml_relaxng_validate_doc_with(rng, &doc, &ParseSettings::new().with_interrupt(&set)), Err(ValidError::Interrupted));
+    assert_eq!(
+        xml_relaxng_validate_doc_with(rng, &doc, &ParseSettings::new().with_interrupt(&set)),
+        Err(ValidError::Interrupted)
+    );
     let xsd = br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="r"><xs:complexType><xs:sequence><xs:element name="a" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element></xs:schema>"#;
-    assert_eq!(xml_schema_validate_doc_with(xsd, &doc, &ParseSettings::new().with_interrupt(&set)), Err(ValidError::Interrupted));
+    assert_eq!(
+        xml_schema_validate_doc_with(xsd, &doc, &ParseSettings::new().with_interrupt(&set)),
+        Err(ValidError::Interrupted)
+    );
     let sch = br#"<schema xmlns="http://purl.oclc.org/dsdl/schematron"><pattern><rule context="//a"><assert test="true()">x</assert></rule></pattern></schema>"#;
-    assert_eq!(xml_schematron_validate_doc_with(sch, &doc, &ParseSettings::new().with_interrupt(&set)), Err(ValidError::Interrupted));
+    assert_eq!(
+        xml_schematron_validate_doc_with(sch, &doc, &ParseSettings::new().with_interrupt(&set)),
+        Err(ValidError::Interrupted)
+    );
 }
 
 /// Each `*_with` call without an interrupt returns what its plain call
@@ -163,8 +215,14 @@ fn settings_without_an_interrupt_give_the_plain_result() {
     let none = ParseSettings::new();
     let doc = big_dtd_doc();
     let dtd = doc.dtd.as_ref().unwrap();
-    assert_eq!(xml_validate_document_with(&doc, &none).map_err(ValidError::into_message), xml_validate_document(&doc));
-    assert_eq!(xml_validate_dtd_with(&doc, dtd, &none).map_err(ValidError::into_message), xml_validate_dtd(&doc, dtd));
+    assert_eq!(
+        xml_validate_document_with(&doc, &none).map_err(ValidError::into_message),
+        xml_validate_document(&doc)
+    );
+    assert_eq!(
+        xml_validate_dtd_with(&doc, dtd, &none).map_err(ValidError::into_message),
+        xml_validate_dtd(&doc, dtd)
+    );
     for (ex, wc) in [(false, false), (true, true)] {
         assert_eq!(
             xml_c14n_doc_dump_memory_with(&doc, ex, wc, &none).map_err(ValidError::into_message),
@@ -172,33 +230,69 @@ fn settings_without_an_interrupt_give_the_plain_result() {
         );
     }
     for opts in [0, XML_SAVE_FORMAT] {
-        assert_eq!(xml_save_doc_with(&doc, opts, &none), Ok(xml_save_doc(&doc, opts)));
+        assert_eq!(
+            xml_save_doc_with(&doc, opts, &none),
+            Ok(xml_save_doc(&doc, opts))
+        );
     }
     let rng = br#"<element name="r" xmlns="http://relaxng.org/ns/structure/1.0"><zeroOrMore><element name="a"><text/></element></zeroOrMore></element>"#;
-    assert_eq!(xml_relaxng_validate_doc_with(rng, &doc, &none).map_err(ValidError::into_message), xml_relaxng_validate_doc(rng, &doc));
-    let bad = br#"<element name="q" xmlns="http://relaxng.org/ns/structure/1.0"><empty/></element>"#;
+    assert_eq!(
+        xml_relaxng_validate_doc_with(rng, &doc, &none).map_err(ValidError::into_message),
+        xml_relaxng_validate_doc(rng, &doc)
+    );
+    let bad =
+        br#"<element name="q" xmlns="http://relaxng.org/ns/structure/1.0"><empty/></element>"#;
     let failed = xml_relaxng_validate_doc_with(bad, &doc, &none);
     assert!(matches!(failed, Err(ValidError::Failed(_))), "{failed:?}");
-    assert_eq!(failed.map_err(ValidError::into_message), xml_relaxng_validate_doc(bad, &doc));
+    assert_eq!(
+        failed.map_err(ValidError::into_message),
+        xml_relaxng_validate_doc(bad, &doc)
+    );
     let xsd = br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="r"><xs:complexType><xs:sequence><xs:element name="a" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element></xs:schema>"#;
-    assert_eq!(xml_schema_validate_doc_with(xsd, &doc, &none).map_err(ValidError::into_message), xml_schema_validate_doc(xsd, &doc));
+    assert_eq!(
+        xml_schema_validate_doc_with(xsd, &doc, &none).map_err(ValidError::into_message),
+        xml_schema_validate_doc(xsd, &doc)
+    );
     let sch = br#"<schema xmlns="http://purl.oclc.org/dsdl/schematron"><pattern><rule context="//a"><assert test="false()">no</assert></rule></pattern></schema>"#;
-    assert_eq!(xml_schematron_validate_doc_with(sch, &doc, &none).map_err(ValidError::into_message), xml_schematron_validate_doc(sch, &doc));
+    assert_eq!(
+        xml_schematron_validate_doc_with(sch, &doc, &none).map_err(ValidError::into_message),
+        xml_schematron_validate_doc(sch, &doc)
+    );
 }
 
 #[test]
 fn an_interrupt_fires_part_way_through_a_large_document() {
     let doc = big_dtd_doc();
     let (f, polls) = fires_after(5);
-    assert_eq!(xml_validate_document_with(&doc, &ParseSettings::new().with_interrupt(&f)), Err(ValidError::Interrupted));
-    assert_eq!(polls.get(), 5, "polled once up front and every few hundred elements");
+    assert_eq!(
+        xml_validate_document_with(&doc, &ParseSettings::new().with_interrupt(&f)),
+        Err(ValidError::Interrupted)
+    );
+    assert_eq!(
+        polls.get(),
+        5,
+        "polled once up front and every few hundred elements"
+    );
     let (f, _) = fires_after(5);
-    assert_eq!(xml_c14n_doc_dump_memory_with(&doc, true, true, &ParseSettings::new().with_interrupt(&f)), Err(ValidError::Interrupted));
+    assert_eq!(
+        xml_c14n_doc_dump_memory_with(&doc, true, true, &ParseSettings::new().with_interrupt(&f)),
+        Err(ValidError::Interrupted)
+    );
     let (f, _) = fires_after(5);
-    assert_eq!(xml_save_doc_with(&doc, XML_SAVE_FORMAT, &ParseSettings::new().with_interrupt(&f)), Err(Interrupted));
+    assert_eq!(
+        xml_save_doc_with(
+            &doc,
+            XML_SAVE_FORMAT,
+            &ParseSettings::new().with_interrupt(&f)
+        ),
+        Err(Interrupted)
+    );
     let rng = br#"<element name="r" xmlns="http://relaxng.org/ns/structure/1.0"><zeroOrMore><element name="a"><text/></element></zeroOrMore></element>"#;
     let (f, _) = fires_after(5);
-    assert_eq!(xml_relaxng_validate_doc_with(rng, &doc, &ParseSettings::new().with_interrupt(&f)), Err(ValidError::Interrupted));
+    assert_eq!(
+        xml_relaxng_validate_doc_with(rng, &doc, &ParseSettings::new().with_interrupt(&f)),
+        Err(ValidError::Interrupted)
+    );
 }
 
 #[test]
@@ -215,22 +309,61 @@ fn an_interrupt_that_never_fires_changes_nothing() {
     let sch = br#"<schema xmlns="http://purl.oclc.org/dsdl/schematron"><pattern><rule context="//a"><assert test="false()">no a</assert></rule></pattern></schema>"#;
     for doc in &docs {
         let msg = |r: Result<(), ValidError>| r.map_err(ValidError::into_message);
-        assert_eq!(msg(xml_validate_document_with(doc, &ParseSettings::new().with_interrupt(&never))), xml_validate_document(doc));
+        assert_eq!(
+            msg(xml_validate_document_with(
+                doc,
+                &ParseSettings::new().with_interrupt(&never)
+            )),
+            xml_validate_document(doc)
+        );
         for (ex, cm) in [(false, false), (true, true)] {
             assert_eq!(
-                xml_c14n_doc_dump_memory_with(doc, ex, cm, &ParseSettings::new().with_interrupt(&never)).map_err(ValidError::into_message),
+                xml_c14n_doc_dump_memory_with(
+                    doc,
+                    ex,
+                    cm,
+                    &ParseSettings::new().with_interrupt(&never)
+                )
+                .map_err(ValidError::into_message),
                 xml_c14n_doc_dump_memory(doc, ex, cm)
             );
         }
         for opts in [0, XML_SAVE_FORMAT, XML_SAVE_NO_DECL] {
-            assert_eq!(xml_save_doc_with(doc, opts, &ParseSettings::new().with_interrupt(&never)), Ok(xml_save_doc(doc, opts)));
+            assert_eq!(
+                xml_save_doc_with(doc, opts, &ParseSettings::new().with_interrupt(&never)),
+                Ok(xml_save_doc(doc, opts))
+            );
         }
-        assert_eq!(msg(xml_relaxng_validate_doc_with(rng, doc, &ParseSettings::new().with_interrupt(&never))), xml_relaxng_validate_doc(rng, doc));
-        assert_eq!(msg(xml_schema_validate_doc_with(xsd, doc, &ParseSettings::new().with_interrupt(&never))), xml_schema_validate_doc(xsd, doc));
-        assert_eq!(msg(xml_schematron_validate_doc_with(sch, doc, &ParseSettings::new().with_interrupt(&never))), xml_schematron_validate_doc(sch, doc));
+        assert_eq!(
+            msg(xml_relaxng_validate_doc_with(
+                rng,
+                doc,
+                &ParseSettings::new().with_interrupt(&never)
+            )),
+            xml_relaxng_validate_doc(rng, doc)
+        );
+        assert_eq!(
+            msg(xml_schema_validate_doc_with(
+                xsd,
+                doc,
+                &ParseSettings::new().with_interrupt(&never)
+            )),
+            xml_schema_validate_doc(xsd, doc)
+        );
+        assert_eq!(
+            msg(xml_schematron_validate_doc_with(
+                sch,
+                doc,
+                &ParseSettings::new().with_interrupt(&never)
+            )),
+            xml_schematron_validate_doc(sch, doc)
+        );
     }
     let html = html_read_memory(b"<p>a<br>b</p>", None, None, 0).expect("html");
-    assert_eq!(xml_save_doc_with(&html, 0, &ParseSettings::new().with_interrupt(&never)), Ok(xml_save_doc(&html, 0)));
+    assert_eq!(
+        xml_save_doc_with(&html, 0, &ParseSettings::new().with_interrupt(&never)),
+        Ok(xml_save_doc(&html, 0))
+    );
 }
 
 #[test]
@@ -240,7 +373,10 @@ fn an_interrupt_inside_a_relaxng_choice_is_not_taken_for_a_mismatch() {
     let rng = br#"<choice xmlns="http://relaxng.org/ns/structure/1.0"><element name="r"><zeroOrMore><element name="a"><text/></element></zeroOrMore></element><element name="r"><zeroOrMore><element name="a"><text/></element></zeroOrMore></element></choice>"#;
     let doc = big_dtd_doc();
     let (f, _) = fires_after(3);
-    assert_eq!(xml_relaxng_validate_doc_with(rng, &doc, &ParseSettings::new().with_interrupt(&f)), Err(ValidError::Interrupted));
+    assert_eq!(
+        xml_relaxng_validate_doc_with(rng, &doc, &ParseSettings::new().with_interrupt(&f)),
+        Err(ValidError::Interrupted)
+    );
 }
 
 // ---------------------------------------------------------------- #41
@@ -306,9 +442,14 @@ fn relaxng_reference_chains_are_walked_once_and_bounded() {
             r#"<grammar xmlns="http://relaxng.org/ns/structure/1.0"><start><ref name="d0"/></start>"#,
         );
         for i in 0..n {
-            s.push_str(&format!(r#"<define name="d{i}"><ref name="d{}"/></define>"#, i + 1));
+            s.push_str(&format!(
+                r#"<define name="d{i}"><ref name="d{}"/></define>"#,
+                i + 1
+            ));
         }
-        s.push_str(&format!(r#"<define name="d{n}"><element name="r"><empty/></element></define></grammar>"#));
+        s.push_str(&format!(
+            r#"<define name="d{n}"><element name="r"><empty/></element></define></grammar>"#
+        ));
         s
     };
     let doc = parse("<r/>");
@@ -338,7 +479,12 @@ fn deeply_nested_schemas_are_refused_not_overflowed() {
             "<x>".repeat(50_000),
             "</x>".repeat(50_000)
         );
-        let parsed = xml_read_memory(sch.as_bytes(), None, None, default_parse_options() | XML_PARSE_HUGE);
+        let parsed = xml_read_memory(
+            sch.as_bytes(),
+            None,
+            None,
+            default_parse_options() | XML_PARSE_HUGE,
+        );
         assert!(parsed.is_ok());
         // The schema parse itself uses default options and refuses the depth,
         // which is an error, not a crash.
@@ -351,7 +497,10 @@ fn node_content_is_in_document_order() {
     let doc = parse("<r>a<x>b<y>c</y>d<![CDATA[e]]></x>f<z/>g<!--no-->h</r>");
     assert_eq!(doc.xml_node_get_content(NodeId::DOCUMENT), "abcdefgh");
     let root = doc.xml_doc_get_root_element().unwrap();
-    let x = doc.first_child(root).and_then(|t| doc.next_sibling(t)).unwrap();
+    let x = doc
+        .first_child(root)
+        .and_then(|t| doc.next_sibling(t))
+        .unwrap();
     assert_eq!(doc.xml_node_get_content(x), "bcde");
 }
 
@@ -382,16 +531,28 @@ fn relaxng_backtracking_over_twin_alternatives_is_not_exponential() {
     let t = Instant::now();
     for n in [10, 22, 40, 200] {
         let rng = twin_choice_schema(n);
-        let failing = parse(&format!("{}<x/>{}", "<c>".repeat(n + 1), "</c>".repeat(n + 1)));
+        let failing = parse(&format!(
+            "{}<x/>{}",
+            "<c>".repeat(n + 1),
+            "</c>".repeat(n + 1)
+        ));
         assert_eq!(
             xml_relaxng_validate_doc(rng.as_bytes(), &failing),
             Err("choice failed".to_string()),
             "depth {n}"
         );
         let matching = parse(&format!("{}{}", "<c>".repeat(n + 1), "</c>".repeat(n + 1)));
-        assert_eq!(xml_relaxng_validate_doc(rng.as_bytes(), &matching), Ok(()), "depth {n}");
+        assert_eq!(
+            xml_relaxng_validate_doc(rng.as_bytes(), &matching),
+            Ok(()),
+            "depth {n}"
+        );
     }
-    assert!(t.elapsed() < Duration::from_secs(5), "took {:?}", t.elapsed());
+    assert!(
+        t.elapsed() < Duration::from_secs(5),
+        "took {:?}",
+        t.elapsed()
+    );
 
     // An interrupt still ends a backtracking run, and is never remembered as
     // an outcome.
@@ -399,12 +560,20 @@ fn relaxng_backtracking_over_twin_alternatives_is_not_exponential() {
     let failing = parse(&format!("{}<x/>{}", "<c>".repeat(31), "</c>".repeat(31)));
     let fired = AtomicBool::new(true);
     assert_eq!(
-        xml_relaxng_validate_doc_with(rng.as_bytes(), &failing, &ParseSettings::new().with_interrupt(&fired)),
+        xml_relaxng_validate_doc_with(
+            rng.as_bytes(),
+            &failing,
+            &ParseSettings::new().with_interrupt(&fired)
+        ),
         Err(ValidError::Interrupted)
     );
     let never = AtomicBool::new(false);
     assert_eq!(
-        xml_relaxng_validate_doc_with(rng.as_bytes(), &failing, &ParseSettings::new().with_interrupt(&never)),
+        xml_relaxng_validate_doc_with(
+            rng.as_bytes(),
+            &failing,
+            &ParseSettings::new().with_interrupt(&never)
+        ),
         Err(ValidError::Failed("choice failed".into()))
     );
 }

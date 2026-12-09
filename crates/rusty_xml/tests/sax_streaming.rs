@@ -7,7 +7,7 @@
 
 use rusty_xml::{
     default_parse_options, xml_create_push_parser_ctxt, xml_parse_chunk, xml_read_memory,
-    xml_sax_parse_memory, xml_save_doc, NodeKind, SaxAttr, SaxEvent, SaxHandler, SaxRecorder,
+    xml_save_doc, xml_sax_parse_memory, NodeKind, SaxAttr, SaxEvent, SaxHandler, SaxRecorder,
     XML_PARSE_HUGE, XML_PARSE_NO_TREE,
 };
 
@@ -19,7 +19,10 @@ fn mesh(n: usize) -> String {
          xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\"><mesh><vertices>\n",
     );
     for i in 0..n {
-        s.push_str(&format!("<vertex x=\"{i}.125\" y=\"{}.5\" z=\"0.75\"/>\n", i % 7));
+        s.push_str(&format!(
+            "<vertex x=\"{i}.125\" y=\"{}.5\" z=\"0.75\"/>\n",
+            i % 7
+        ));
     }
     s.push_str("</vertices></mesh></model>\n");
     s
@@ -93,7 +96,12 @@ fn no_tree_events_match_tree_events_with_namespaces() {
 #[test]
 fn pooled_attributes_are_exact_per_element() {
     #[derive(Default)]
-    struct Attrs(Vec<(String, Vec<(Option<String>, String, Option<String>, String)>)>);
+    struct Attrs(
+        Vec<(
+            String,
+            Vec<(Option<String>, String, Option<String>, String)>,
+        )>,
+    );
     impl SaxHandler for Attrs {
         fn start_element_ns(
             &mut self,
@@ -106,7 +114,14 @@ fn pooled_attributes_are_exact_per_element() {
         ) {
             let a = attrs
                 .iter()
-                .map(|a| (a.prefix.clone(), a.local.clone(), a.uri.clone(), a.value.clone()))
+                .map(|a| {
+                    (
+                        a.prefix.clone(),
+                        a.local.clone(),
+                        a.uri.clone(),
+                        a.value.clone(),
+                    )
+                })
                 .collect();
             self.0.push((local.to_string(), a));
         }
@@ -165,7 +180,11 @@ fn push_chunks_take_the_per_slice_path_and_agree() {
             xml_parse_chunk(&mut ctxt, ch, 0).unwrap();
         }
         let got = xml_parse_chunk(&mut ctxt, &[], 1).unwrap().unwrap();
-        assert_eq!(xml_save_doc(&got, 0), xml_save_doc(&whole, 0), "chunk size {size}");
+        assert_eq!(
+            xml_save_doc(&got, 0),
+            xml_save_doc(&whole, 0),
+            "chunk size {size}"
+        );
     }
     // A bad byte later in a whole buffer turns the up-front view off; the
     // document still fails.

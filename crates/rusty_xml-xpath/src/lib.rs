@@ -547,7 +547,7 @@ fn dump_number(n: f64) -> String {
     }
     // libxml2 debug dump uses `%0g` (6 significant digits, scientific outside [1e-4, 1e6)).
     let exp = n.abs().log10().floor() as i32;
-    if exp < -4 || exp >= 6 {
+    if !(-4..6).contains(&exp) {
         let s = format!("{n:.5e}");
         let Some(idx) = s.find('e') else { return s };
         let mant = &s[..idx];
@@ -739,12 +739,19 @@ enum Expr {
     Neg(Box<Expr>),
     Union(Vec<Expr>),
     Path(PathExpr),
-    Steps { base: Box<Expr>, steps: Vec<Step> },
+    Steps {
+        base: Box<Expr>,
+        steps: Vec<Step>,
+    },
     Filter(Box<Expr>, Vec<Expr>),
     Literal(String),
     Number(f64),
-    Var(String),
-    Fun { name: String, args: Vec<Expr> },
+    /// A variable reference; none can be bound, so evaluating one fails.
+    Var,
+    Fun {
+        name: String,
+        args: Vec<Expr>,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -787,6 +794,7 @@ enum Axis {
     Preceding,
     Attribute,
     Namespace,
+    #[allow(clippy::enum_variant_names, reason = "`Self` is a keyword")]
     SelfAxis,
     DescendantOrSelf,
     AncestorOrSelf,
@@ -1261,7 +1269,8 @@ impl<'a> Parser<'a> {
         }
         if self.starts("$") {
             self.bump(1);
-            return Ok(Expr::Var(self.parse_qname()?));
+            self.parse_qname()?;
+            return Ok(Expr::Var);
         }
         if self.starts("'") || self.starts("\"") {
             return Ok(Expr::Literal(self.parse_literal_raw()?));
@@ -1549,7 +1558,7 @@ fn eval(expr: &Expr, env: &Env<'_, '_>, f: Focus) -> Result<XPathObject, XPathEr
         }
         Expr::Literal(s) => Ok(XPathObject::String(s.clone())),
         Expr::Number(n) => Ok(XPathObject::Number(*n)),
-        Expr::Var(_) => Err("variables not bound".into()),
+        Expr::Var => Err("variables not bound".into()),
         Expr::Fun { name, args } => eval_fun(name, args, env, f),
     }
 }

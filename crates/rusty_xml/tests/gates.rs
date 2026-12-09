@@ -2026,7 +2026,7 @@ fn indentation_is_capped_like_c() {
     for i in 0..80 {
         src.push_str(&format!("<l n=\"{i}\">"));
     }
-    src.push_str("x");
+    src.push('x');
     for _ in 0..80 {
         src.push_str("</l>");
     }

@@ -1089,7 +1089,7 @@ impl<'a> Parser<'a> {
     }
 
     #[inline(always)]
-    fn add_attribute(&mut self, el: NodeId, n: &Cow<'a, str>, v: &Option<Cow<'a, str>>) {
+    fn add_attribute(&mut self, el: NodeId, n: &str, v: &Option<Cow<'a, str>>) {
         match v {
             Some(v) => {
                 self.doc.add_attr(el, n, None, v);
@@ -1161,6 +1161,7 @@ impl<'a> Parser<'a> {
         // An index loop: `self.stack[at + 1..].iter().any(..)` measured +0.6%
         // parse Ir on pages, slice-iterator setup on every end tag.
         let pri = tags::end_priority(tag);
+        #[allow(clippy::needless_range_loop, reason = "measured cheaper, as above")]
         for i in at + 1..self.stack.len() {
             if tags::end_priority(self.stack[i].tag) > pri {
                 return;

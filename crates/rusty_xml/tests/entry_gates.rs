@@ -48,14 +48,7 @@ fn xml_entries() -> Vec<(&'static str, XmlEntry)> {
         })
     }
     fn reader(b: &[u8], s: &ParseSettings<'_>) -> Result<(), XmlError> {
-        xml_reader_for_memory_with(
-            b,
-            None,
-            None,
-            default_parse_options(),
-            &ParseSettings::from(*s),
-        )
-        .map(drop)
+        xml_reader_for_memory_with(b, None, None, default_parse_options(), s).map(drop)
     }
     fn xinclude(b: &[u8], s: &ParseSettings<'_>) -> Result<(), XmlError> {
         // The document under test arrives through an include.
@@ -67,8 +60,7 @@ fn xml_entries() -> Vec<(&'static str, XmlEntry)> {
         )
         .unwrap();
         let body = b.to_vec();
-        xml_xinclude_process_with(&mut doc, |_| Ok(body.clone()), &ParseSettings::from(*s))
-            .map(drop)
+        xml_xinclude_process_with(&mut doc, |_| Ok(body.clone()), s).map(drop)
     }
     vec![
         ("xml_read_memory_with", tree as XmlEntry),

@@ -785,10 +785,9 @@ mod det {
                     if t1.atom == EPS || t1.to < 0 {
                         continue;
                     }
-                    for b in 0..a {
-                        let t2 = s.trans[b];
+                    for t2 in s.trans.iter_mut().take(a) {
                         if t2.to >= 0 && t2.atom != EPS && t1.to == t2.to && t1.name == t2.name {
-                            s.trans[b].to = -1;
+                            t2.to = -1;
                         }
                     }
                 }
@@ -800,8 +799,7 @@ mod det {
                     if t1.atom == EPS || t1.to < 0 {
                         continue;
                     }
-                    for b in 0..a {
-                        let t2 = s.trans[b];
+                    for t2 in s.trans.iter().take(a) {
                         if t2.to >= 0 && t2.atom != EPS && t1.name == t2.name {
                             return Ok(false);
                         }

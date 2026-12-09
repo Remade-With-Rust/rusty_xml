@@ -1596,7 +1596,7 @@ impl<'a> Parser<'a> {
         // peek_byte the CR test used to cost on every character.
         match self.input.get(self.pos) {
             None => return Ok(None),
-            Some(&b) if b == b'\r' => {
+            Some(b'\r') => {
                 self.pos += 1;
                 self.col += 1;
                 if self.input.get(self.pos) == Some(&b'\n') {
@@ -2578,7 +2578,7 @@ impl<'a> Parser<'a> {
                 let mut i = rs;
                 while i < self.input.len() {
                     let b = self.input[i];
-                    if b == q || b == b'<' || b == b'&' || b < 0x20 || b >= 0x80 {
+                    if b == q || b == b'<' || b == b'&' || !(0x20..0x80).contains(&b) {
                         break;
                     }
                     i += 1;
@@ -2635,7 +2635,7 @@ impl<'a> Parser<'a> {
                 // `<!ENTITY e "&#38;">` stores a bare ampersand, and a bare
                 // ampersand is no more legal in an attribute value than in
                 // content -- it has to begin a reference.
-                if raw.as_deref().is_some_and(|r| has_bare_ampersand(r)) {
+                if raw.as_deref().is_some_and(has_bare_ampersand) {
                     return Err(self.err(
                         XML_ERR_ENTITYREF_NO_NAME,
                         "entity reference in attribute value is not well formed",
@@ -4037,7 +4037,7 @@ fn apply_dtd_defaults(
     // run 12-30 per byte -- two orders of magnitude apart. One per input byte
     // sits in the gap, with a floor so small documents are never penalised and
     // a ceiling so a huge one cannot walk past it.
-    let mut budget = input_len.max(65_536).min(5_000_000);
+    let mut budget = input_len.clamp(65_536, 5_000_000);
     let dtd = match doc.dtd.clone() {
         Some(d) => d,
         None => return Ok(()),

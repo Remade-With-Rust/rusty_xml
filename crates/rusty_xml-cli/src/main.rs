@@ -101,7 +101,7 @@ fn main() {
             }
             "--help" | "-h" => usage(),
             "--" => {
-                files.extend(args.drain(..));
+                files.append(&mut args);
             }
             s if s.starts_with('-') && s != "-" => {
                 eprintln!("rxmlint: unknown option {s}");

@@ -351,12 +351,9 @@ fn main() {
     );
     println!();
     if use_oracle {
-        println!(
-            "  {:<10}{:>7}   {:<18}{}",
-            "type", "n", "rusty_xml", "libxml2"
-        );
+        println!("  type           n   rusty_xml         libxml2");
     } else {
-        println!("  {:<10}{:>7}   {}", "type", "n", "rusty_xml");
+        println!("  type           n   rusty_xml");
     }
     let mut tot = Tally::default();
     let mut ctot = Tally::default();

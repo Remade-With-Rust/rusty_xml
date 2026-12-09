@@ -1019,6 +1019,11 @@ impl XmlDoc {
         }
     }
 
+    /// Nodes in the arena, the document node included.
+    #[allow(
+        clippy::len_without_is_empty,
+        reason = "a document always holds its document node"
+    )]
     pub fn len(&self) -> usize {
         self.nodes.len()
     }

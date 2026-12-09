@@ -667,14 +667,14 @@ fn consume_value(doc: &XmlDoc, v: &str, c: &Content, st: &mut St) -> Step {
 #[inline(never)]
 fn find_named(doc: &XmlDoc, c: &Content, st: &St, name: &str) -> Option<usize> {
     let mut t = st.taken.iter().peekable();
-    for i in st.pos..c.els.len() {
+    for (i, &el) in c.els.iter().enumerate().skip(st.pos) {
         while t.peek().is_some_and(|&&x| x < i) {
             t.next();
         }
         if t.peek() == Some(&&i) {
             continue;
         }
-        if doc.name(c.els[i]) == name {
+        if doc.name(el) == name {
             return Some(i);
         }
     }

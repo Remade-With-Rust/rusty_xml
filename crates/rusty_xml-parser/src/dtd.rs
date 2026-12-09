@@ -213,8 +213,10 @@ fn parse_subset(
     if !internal && has_cond_markers(&expanded) {
         expanded = resolve_conditional(&expanded)?;
     }
-    let mut dtd = XmlDtd::default();
-    dtd.int_subset = Some(src.to_string());
+    let mut dtd = XmlDtd {
+        int_subset: Some(src.to_string()),
+        ..Default::default()
+    };
     let mut p = DtdParser {
         src: expanded.as_str(),
         pos: 0,
@@ -1070,15 +1072,6 @@ impl<'a> DtdParser<'a> {
         }
         Ok(())
     }
-    fn skip_decl(&mut self) -> Result<(), XmlError> {
-        if let Some(i) = self.rest().find('>') {
-            self.pos += i + 1;
-            Ok(())
-        } else {
-            self.pos = self.src.len();
-            Ok(())
-        }
-    }
     fn skip_cond(&mut self) -> Result<(), XmlError> {
         let mut depth = 0i32;
         let bytes = self.rest().as_bytes();
@@ -1413,8 +1406,8 @@ impl<'a> DtdParser<'a> {
     }
     /// `NotationDecl ::= '<!NOTATION' S Name S (ExternalID | PublicID) S? '>'`
     ///
-    /// This went to skip_decl, which took everything up to the next '>' and
-    /// asked no questions: a missing space, a missing name, a public
+    /// This used to skip everything up to the next '>' and asked no
+    /// questions: a missing space, a missing name, a public
     /// identifier holding characters the production forbids, all accepted.
     fn parse_notation(&mut self) -> Result<(), XmlError> {
         self.bump("<!NOTATION".len());
@@ -1613,8 +1606,8 @@ impl<'a> DtdParser<'a> {
     }
 
     /// A declaration ends at '>' and nothing else. It used to fall through to
-    /// skip_decl(), which swallowed whatever was in the way -- including the
-    /// SGML `-- comment --` form that XML does not have.
+    /// a skip to the next '>', which swallowed whatever was in the way --
+    /// including the SGML `-- comment --` form that XML does not have.
     fn expect_decl_end(&mut self, what: &str) -> Result<(), XmlError> {
         self.skip_ws();
         if self.rest().starts_with('>') {

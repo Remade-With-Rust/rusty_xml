@@ -528,7 +528,7 @@ fn table_for(enc: XmlCharEncoding) -> Option<&'static [u16; 128]> {
         XmlCharEncoding::Iso8859_14 => &XML_UNICODE_ISO8859_14,
         XmlCharEncoding::Iso8859_15 => &XML_UNICODE_ISO8859_15,
         XmlCharEncoding::Iso8859_16 => &XML_UNICODE_ISO8859_16,
-        XmlCharEncoding::Windows1252 => &XML_UNICODE_windows_1252,
+        XmlCharEncoding::Windows1252 => &XML_UNICODE_WINDOWS_1252,
         XmlCharEncoding::Windows1250 => &crate::encoding_tables_more::XML_UNICODE_WINDOWS1250,
         XmlCharEncoding::Windows1251 => &crate::encoding_tables_more::XML_UNICODE_WINDOWS1251,
         XmlCharEncoding::Windows1253 => &crate::encoding_tables_more::XML_UNICODE_WINDOWS1253,

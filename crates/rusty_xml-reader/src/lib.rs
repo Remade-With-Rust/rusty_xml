@@ -158,6 +158,11 @@ impl XmlTextReader {
     }
 
     pub fn node_type(&self) -> ReaderType {
+        // On an attribute (`move_to_*_attribute`), every accessor describes
+        // the attribute, as libxml2's do through `curnode`.
+        if self.attr.is_some() {
+            return ReaderType::Attribute;
+        }
         match self.cur {
             Some(Cursor { id, end }) => Self::kind_of(&self.doc, id, end),
             None => ReaderType::None,
@@ -165,7 +170,8 @@ impl XmlTextReader {
     }
 
     pub fn depth(&self) -> i32 {
-        let mut d = 0;
+        // An attribute sits one below its element, as in libxml2.
+        let mut d = i32::from(self.attr.is_some());
         if let Some(Cursor { mut id, .. }) = self.cur {
             while let Some(p) = self.doc.parent(id) {
                 if p == NodeId::DOCUMENT {
@@ -179,6 +185,9 @@ impl XmlTextReader {
     }
 
     pub fn is_empty_element(&self) -> bool {
+        if self.attr.is_some() {
+            return false;
+        }
         match self.cur {
             Some(Cursor { id, end: false }) if self.doc.kind(id) == NodeKind::Element => {
                 self.doc.first_child(id).is_none()
@@ -187,16 +196,22 @@ impl XmlTextReader {
         }
     }
 
+    /// The node the accessors describe: the attribute the reader moved to, or
+    /// the current node.
+    fn here(&self) -> Option<NodeId> {
+        self.attr.or(self.cur.map(|c| c.id))
+    }
+
     pub fn local_name(&self) -> Option<&str> {
-        self.cur.map(|c| self.doc.name(c.id))
+        self.here().map(|id| self.doc.name(id))
     }
 
     pub fn prefix(&self) -> Option<&str> {
-        self.cur.and_then(|c| self.doc.prefix(c.id))
+        self.here().and_then(|id| self.doc.prefix(id))
     }
 
     pub fn namespace_uri(&self) -> Option<&str> {
-        self.cur.and_then(|c| self.doc.ns_uri(c.id))
+        self.here().and_then(|id| self.doc.ns_uri(id))
     }
 
     pub fn value(&self) -> Option<&str> {
@@ -215,7 +230,7 @@ impl XmlTextReader {
     }
 
     pub fn name(&self) -> Option<String> {
-        self.cur.map(|c| self.doc.qname(c.id))
+        self.here().map(|id| self.doc.qname(id))
     }
 
     pub fn attribute_count(&self) -> i32 {

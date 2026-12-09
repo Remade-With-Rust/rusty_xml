@@ -291,6 +291,12 @@ fn main() -> Result<(), rusty_xml::XmlError> {
 }
 ```
 
+A new context starts at the root element, and a prefix you never registered
+with `register_ns` matches that prefix as written in the document. libxml2's
+`xmllint` starts at the document node and fails on an unregistered prefix; for
+that behaviour, call `xml_xpath_set_context_node(NodeId::DOCUMENT)` and
+`set_strict_prefixes(true)`, as `rxmlint --xpath` does.
+
 Pull reader:
 
 ```rust

@@ -89,6 +89,43 @@ fn walk_schema<P: Poll>(
     failed
 }
 
+/// A rule's `context` as an XPath over the whole document. It is a pattern
+/// (ISO Schematron; libxml2 compiles it with `xmlPatterncompile`): `r` matches
+/// every `r` element wherever it is. Evaluated as a relative path it found
+/// nothing below the root element, so a bare-name rule never fired and every
+/// document passed. Each `|` alternative that is not already absolute is
+/// taken from anywhere (`//`).
+fn context_xpath(pattern: &str) -> String {
+    let mut alts = Vec::new();
+    let (mut depth, mut quote, mut start) = (0i32, None::<char>, 0usize);
+    for (i, c) in pattern.char_indices() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '[' | '(') => depth += 1,
+            (None, ']' | ')') => depth -= 1,
+            (None, '|') if depth == 0 => {
+                alts.push(&pattern[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    alts.push(&pattern[start..]);
+    alts.iter()
+        .map(|a| {
+            let a = a.trim();
+            if a.starts_with('/') {
+                a.to_string()
+            } else {
+                format!("//{a}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
 fn run_rule<P: Poll>(
     sdoc: &XmlDoc,
     id: NodeId,
@@ -99,7 +136,7 @@ fn run_rule<P: Poll>(
     if is_sch(sdoc, id, "rule") {
         if let Some(ctx) = sdoc.xml_get_prop(id, "context") {
             poll.tick()?;
-            let nodes = eval_nodeset(doc, &ctx, poll.interrupt())?;
+            let nodes = eval_nodeset(doc, &context_xpath(&ctx), poll.interrupt())?;
             let mut c = sdoc.first_child(id);
             while let Some(x) = c {
                 if is_sch(sdoc, x, "assert") {
@@ -168,4 +205,17 @@ fn eval_bool(
     let mut ctx = XmlXPathContext::xml_xpath_new_context(doc);
     ctx.xml_xpath_set_context_node(node);
     Ok(eval(expr, &ctx, interrupt)?.is_some_and(|o| xml_xpath_cast_to_boolean(&o)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::context_xpath;
+
+    #[test]
+    fn a_context_pattern_matches_anywhere() {
+        assert_eq!(context_xpath("r"), "//r");
+        assert_eq!(context_xpath("/r"), "/r");
+        assert_eq!(context_xpath("a | b[@x='|']"), "//a | //b[@x='|']");
+        assert_eq!(context_xpath("//a"), "//a");
+    }
 }

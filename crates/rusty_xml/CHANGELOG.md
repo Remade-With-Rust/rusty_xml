@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.2](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-v0.11.1...rusty_xml-v0.11.2) - 2026-12-09
+
+### Fixed
+
+- Through `rusty_xml-reader` and `rusty_xml-valid`: the reader's accessors on an attribute, and Schematron rule contexts that never matched [#101](https://github.com/Remade-With-Rust/rusty_xml/issues/101), [#104](https://github.com/Remade-With-Rust/rusty_xml/pull/104).
+- The crate page on docs.rs is still the README, and the README examples still run as doctests [#100](https://github.com/Remade-With-Rust/rusty_xml/issues/100).
+
+### Other
+
+- The crate packages the workspace README (`readme.workspace = true`) instead of a copy, and its tests stay out of the package [#100](https://github.com/Remade-With-Rust/rusty_xml/issues/100), [#102](https://github.com/Remade-With-Rust/rusty_xml/issues/102), [#103](https://github.com/Remade-With-Rust/rusty_xml/pull/103), [#104](https://github.com/Remade-With-Rust/rusty_xml/pull/104).
+- The workspace is formatted with its `rustfmt.toml` and Clippy-clean under `-D warnings`, and CI enforces both [#99](https://github.com/Remade-With-Rust/rusty_xml/issues/99), [#103](https://github.com/Remade-With-Rust/rusty_xml/pull/103).
+- Its conformance gates are split by area into `gates_<area>.rs`, and every other published crate now tests its own API [#101](https://github.com/Remade-With-Rust/rusty_xml/issues/101), [#102](https://github.com/Remade-With-Rust/rusty_xml/issues/102), [#104](https://github.com/Remade-With-Rust/rusty_xml/pull/104).
+
 ## [0.11.0](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-v0.10.6...rusty_xml-v0.11.0) - 2026-11-28
 
 ### Breaking changes

@@ -4094,31 +4094,6 @@ fn apply_dtd_defaults(
     Ok(())
 }
 
-#[cfg(test)]
-mod chvalid_tests {
-    use crate::xml_is_char;
-    use std::path::PathBuf;
-
-    #[test]
-    fn xml_is_char_matches_c_bmp_dump() {
-        let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        p.pop();
-        p.pop();
-        p.push("corpora");
-        p.push("xmlIsChar-bmp.bin");
-        if !p.exists() {
-            return;
-        }
-        let dump = std::fs::read(&p).expect("corpora/xmlIsChar-bmp.bin");
-        assert_eq!(dump.len(), 65536);
-        for i in 0u32..=0xffff {
-            let want = dump[i as usize] != 0;
-            let got = xml_is_char(i);
-            assert_eq!(got, want, "xml_is_char({i:#x}) = {got}, C dump = {want}");
-        }
-    }
-}
-
 /// Does this text hold an ampersand that does not begin a reference?
 ///
 /// Entity replacement text is inserted into an attribute value verbatim, so a
@@ -4291,6 +4266,31 @@ mod name_table_tests {
                     "name {c:#x} old10 {old10}"
                 );
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod chvalid_tests {
+    use crate::xml_is_char;
+    use std::path::PathBuf;
+
+    #[test]
+    fn xml_is_char_matches_c_bmp_dump() {
+        let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        p.pop();
+        p.pop();
+        p.push("corpora");
+        p.push("xmlIsChar-bmp.bin");
+        if !p.exists() {
+            return;
+        }
+        let dump = std::fs::read(&p).expect("corpora/xmlIsChar-bmp.bin");
+        assert_eq!(dump.len(), 65536);
+        for i in 0u32..=0xffff {
+            let want = dump[i as usize] != 0;
+            let got = xml_is_char(i);
+            assert_eq!(got, want, "xml_is_char({i:#x}) = {got}, C dump = {want}");
         }
     }
 }

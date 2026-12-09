@@ -251,19 +251,6 @@ pub fn xml_parse_char_encoding(name: &str) -> XmlCharEncoding {
     XmlCharEncoding::Error
 }
 
-#[cfg(test)]
-#[test]
-fn name_map_is_lowercase() {
-    for (n, _) in NAME_MAP {
-        assert_eq!(*n, n.to_ascii_lowercase());
-    }
-    assert_eq!(
-        xml_parse_char_encoding(" Iso-8859-1 "),
-        XmlCharEncoding::Iso8859_1
-    );
-    assert_eq!(xml_parse_char_encoding("UTF-8"), XmlCharEncoding::Utf8);
-}
-
 /// `xmlGetCharEncodingName`.
 #[doc(alias = "xmlGetCharEncodingName")]
 pub fn xml_get_char_encoding_name(enc: XmlCharEncoding) -> Option<&'static str> {
@@ -807,5 +794,17 @@ mod tests {
             xml_parse_char_encoding("windows-1252"),
             XmlCharEncoding::Windows1252
         );
+    }
+
+    #[test]
+    fn name_map_is_lowercase() {
+        for (n, _) in NAME_MAP {
+            assert_eq!(*n, n.to_ascii_lowercase());
+        }
+        assert_eq!(
+            xml_parse_char_encoding(" Iso-8859-1 "),
+            XmlCharEncoding::Iso8859_1
+        );
+        assert_eq!(xml_parse_char_encoding("UTF-8"), XmlCharEncoding::Utf8);
     }
 }

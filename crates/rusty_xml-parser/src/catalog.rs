@@ -21,16 +21,26 @@ impl XmlCatalog {
     #[doc(alias = "xmlLoadCatalog")]
     pub fn xml_load_catalog(path: &Path) -> Result<Self, String> {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-        let doc = crate::xml_read_memory(&bytes, path.to_str(), None, crate::default_parse_options())
-            .map_err(|e| e.to_string())?;
+        let doc =
+            crate::xml_read_memory(&bytes, path.to_str(), None, crate::default_parse_options())
+                .map_err(|e| e.to_string())?;
         let mut cat = XmlCatalog::default();
-        walk(&doc, doc.xml_doc_get_root_element(), &mut cat, path.parent().unwrap_or(path));
+        walk(
+            &doc,
+            doc.xml_doc_get_root_element(),
+            &mut cat,
+            path.parent().unwrap_or(path),
+        );
         Ok(cat)
     }
 
     /// `xmlCatalogResolve`.
     #[doc(alias = "xmlCatalogResolve")]
-    pub fn xml_catalog_resolve(&self, public_id: Option<&str>, system_id: Option<&str>) -> Option<String> {
+    pub fn xml_catalog_resolve(
+        &self,
+        public_id: Option<&str>,
+        system_id: Option<&str>,
+    ) -> Option<String> {
         if let Some(p) = public_id {
             if let Some(u) = self.public.get(p) {
                 return Some(u.clone());
@@ -73,17 +83,25 @@ fn walk(doc: &XmlDoc, node: Option<rusty_xml_tree::NodeId>, cat: &mut XmlCatalog
         if in_cat {
             match name {
                 "public" => {
-                    if let (Some(idv), Some(uri)) = (doc.xml_get_prop(id, "publicId"), doc.xml_get_prop(id, "uri")) {
+                    if let (Some(idv), Some(uri)) = (
+                        doc.xml_get_prop(id, "publicId"),
+                        doc.xml_get_prop(id, "uri"),
+                    ) {
                         cat.public.insert(idv, resolve_uri(base, &uri));
                     }
                 }
                 "system" => {
-                    if let (Some(idv), Some(uri)) = (doc.xml_get_prop(id, "systemId"), doc.xml_get_prop(id, "uri")) {
+                    if let (Some(idv), Some(uri)) = (
+                        doc.xml_get_prop(id, "systemId"),
+                        doc.xml_get_prop(id, "uri"),
+                    ) {
                         cat.system.insert(idv, resolve_uri(base, &uri));
                     }
                 }
                 "uri" => {
-                    if let (Some(name), Some(uri)) = (doc.xml_get_prop(id, "name"), doc.xml_get_prop(id, "uri")) {
+                    if let (Some(name), Some(uri)) =
+                        (doc.xml_get_prop(id, "name"), doc.xml_get_prop(id, "uri"))
+                    {
                         cat.uri.insert(name, resolve_uri(base, &uri));
                     }
                 }

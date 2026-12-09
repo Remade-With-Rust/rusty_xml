@@ -106,7 +106,6 @@ const NAME_MAP: &[(&str, XmlCharEncoding)] = &[
     ("macintosh", XmlCharEncoding::Macintosh),
     ("mac", XmlCharEncoding::Macintosh),
     ("csmacintosh", XmlCharEncoding::Macintosh),
-
     ("csisolatin1", XmlCharEncoding::Iso8859_1),
     ("iso-8859-1", XmlCharEncoding::Iso8859_1),
     ("iso-8859-2", XmlCharEncoding::Iso8859_2),
@@ -258,7 +257,10 @@ fn name_map_is_lowercase() {
     for (n, _) in NAME_MAP {
         assert_eq!(*n, n.to_ascii_lowercase());
     }
-    assert_eq!(xml_parse_char_encoding(" Iso-8859-1 "), XmlCharEncoding::Iso8859_1);
+    assert_eq!(
+        xml_parse_char_encoding(" Iso-8859-1 "),
+        XmlCharEncoding::Iso8859_1
+    );
     assert_eq!(xml_parse_char_encoding("UTF-8"), XmlCharEncoding::Utf8);
 }
 
@@ -304,9 +306,10 @@ pub fn xml_get_char_encoding_name(enc: XmlCharEncoding) -> Option<&'static str> 
         XmlCharEncoding::ShiftJis => "Shift_JIS",
         XmlCharEncoding::EucJp => "EUC-JP",
         XmlCharEncoding::Html => "HTML",
-        XmlCharEncoding::None | XmlCharEncoding::Error | XmlCharEncoding::Ucs4_2143 | XmlCharEncoding::Ucs4_3412 => {
-            return None
-        }
+        XmlCharEncoding::None
+        | XmlCharEncoding::Error
+        | XmlCharEncoding::Ucs4_2143
+        | XmlCharEncoding::Ucs4_3412 => return None,
     })
 }
 
@@ -448,9 +451,8 @@ fn utf16_to_utf8(
         units.push(u);
         i += 2;
     }
-    let s = String::from_utf16(&units).map_err(|_| {
-        XmlError::new(XML_ERR_UNSUPPORTED_ENCODING, "Invalid UTF-16", 0, 0)
-    })?;
+    let s = String::from_utf16(&units)
+        .map_err(|_| XmlError::new(XML_ERR_UNSUPPORTED_ENCODING, "Invalid UTF-16", 0, 0))?;
     Ok(s.into_bytes())
 }
 
@@ -526,7 +528,7 @@ fn table_for(enc: XmlCharEncoding) -> Option<&'static [u16; 128]> {
         XmlCharEncoding::Iso8859_14 => &XML_UNICODE_ISO8859_14,
         XmlCharEncoding::Iso8859_15 => &XML_UNICODE_ISO8859_15,
         XmlCharEncoding::Iso8859_16 => &XML_UNICODE_ISO8859_16,
-        XmlCharEncoding::Windows1252 => &XML_UNICODE_windows_1252,
+        XmlCharEncoding::Windows1252 => &XML_UNICODE_WINDOWS_1252,
         XmlCharEncoding::Windows1250 => &crate::encoding_tables_more::XML_UNICODE_WINDOWS1250,
         XmlCharEncoding::Windows1251 => &crate::encoding_tables_more::XML_UNICODE_WINDOWS1251,
         XmlCharEncoding::Windows1253 => &crate::encoding_tables_more::XML_UNICODE_WINDOWS1253,
@@ -651,12 +653,21 @@ pub fn decode_input<'a>(
     if enc == XmlCharEncoding::None || enc == XmlCharEncoding::Utf8 || enc == XmlCharEncoding::Ascii
     {
         // Slice past a BOM rather than draining it, which memmoved the document.
-        let body = if input.starts_with(&[0xEF, 0xBB, 0xBF]) { &input[3..] } else { input };
-        return Ok((std::borrow::Cow::Borrowed(body), xml_get_char_encoding_name(enc)));
+        let body = if input.starts_with(&[0xEF, 0xBB, 0xBF]) {
+            &input[3..]
+        } else {
+            input
+        };
+        return Ok((
+            std::borrow::Cow::Borrowed(body),
+            xml_get_char_encoding_name(enc),
+        ));
     }
     let converted = match enc {
         XmlCharEncoding::Iso8859_1 => latin1_to_utf8(input, interrupt)?,
-        XmlCharEncoding::Utf16Le | XmlCharEncoding::Utf16 => utf16_to_utf8(input, false, interrupt)?,
+        XmlCharEncoding::Utf16Le | XmlCharEncoding::Utf16 => {
+            utf16_to_utf8(input, false, interrupt)?
+        }
         XmlCharEncoding::Utf16Be => utf16_to_utf8(input, true, interrupt)?,
         XmlCharEncoding::Ucs4Be => ucs4_to_utf8(input, [0, 1, 2, 3], interrupt)?,
         XmlCharEncoding::Ucs4Le => ucs4_to_utf8(input, [3, 2, 1, 0], interrupt)?,
@@ -743,7 +754,10 @@ fn invalid_bytes(b: &[u8], at: usize) -> XmlError {
         .collect();
     XmlError::new(
         XML_ERR_INVALID_ENCODING,
-        format!("Invalid bytes in character encoding, Bytes: {}", shown.join(" ")),
+        format!(
+            "Invalid bytes in character encoding, Bytes: {}",
+            shown.join(" ")
+        ),
         u32::try_from(line).unwrap_or(u32::MAX),
         0,
     )
@@ -767,7 +781,12 @@ mod tests {
             b.extend_from_slice(&c.to_le_bytes());
         }
         let (u, _) = xml_convert_to_utf8(&b, None).unwrap();
-        assert_eq!(std::str::from_utf8(&u).unwrap().trim_start_matches('\u{feff}'), "<a/>");
+        assert_eq!(
+            std::str::from_utf8(&u)
+                .unwrap()
+                .trim_start_matches('\u{feff}'),
+            "<a/>"
+        );
     }
 
     #[test]
@@ -780,8 +799,13 @@ mod tests {
     #[test]
     fn parse_encoding_names() {
         assert_eq!(xml_parse_char_encoding("utf-8"), XmlCharEncoding::Utf8);
-        assert_eq!(xml_parse_char_encoding("latin1"), XmlCharEncoding::Iso8859_1);
-        assert_eq!(xml_parse_char_encoding("windows-1252"), XmlCharEncoding::Windows1252);
+        assert_eq!(
+            xml_parse_char_encoding("latin1"),
+            XmlCharEncoding::Iso8859_1
+        );
+        assert_eq!(
+            xml_parse_char_encoding("windows-1252"),
+            XmlCharEncoding::Windows1252
+        );
     }
 }
-

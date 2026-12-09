@@ -14,12 +14,13 @@
 //! "UTF-8" for a UTF-8 override, which installs no decoder.
 
 use rusty_xml::{
-    html_read_memory, xml_read_memory, xml_sax_parse_memory, HTML_PARSE_IGNORE_ENC, SaxHandler,
-    XmlDoc, XML_PARSE_IGNORE_ENC,
+    html_read_memory, xml_read_memory, xml_sax_parse_memory, SaxHandler, XmlDoc,
+    HTML_PARSE_IGNORE_ENC, XML_PARSE_IGNORE_ENC,
 };
 
 /// UTF-8 bytes for "é" (C3 A9) in a document that declares ISO-8859-1.
-const DECL_LATIN1_UTF8: &[u8] = b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<r>\xc3\xa9</r>\n";
+const DECL_LATIN1_UTF8: &[u8] =
+    b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<r>\xc3\xa9</r>\n";
 
 fn root_text(d: &XmlDoc) -> String {
     d.xml_node_get_content(d.xml_doc_get_root_element().expect("root"))
@@ -34,11 +35,20 @@ fn xml(b: &[u8], enc: Option<&str>, opts: i32) -> (String, Option<String>) {
 #[test]
 fn the_override_and_ignore_enc_skip_the_declaration() {
     // pinned: xmllint reads the bytes as declared.
-    assert_eq!(xml(DECL_LATIN1_UTF8, None, 0), ("\u{c3}\u{a9}".into(), Some("ISO-8859-1".into())));
+    assert_eq!(
+        xml(DECL_LATIN1_UTF8, None, 0),
+        ("\u{c3}\u{a9}".into(), Some("ISO-8859-1".into()))
+    );
     // pinned: `--noenc` reads UTF-8 and reports no encoding.
-    assert_eq!(xml(DECL_LATIN1_UTF8, None, XML_PARSE_IGNORE_ENC), ("é".into(), None));
+    assert_eq!(
+        xml(DECL_LATIN1_UTF8, None, XML_PARSE_IGNORE_ENC),
+        ("é".into(), None)
+    );
     // The override wins and is the encoding reported.
-    assert_eq!(xml(DECL_LATIN1_UTF8, Some("UTF-8"), 0), ("é".into(), Some("UTF-8".into())));
+    assert_eq!(
+        xml(DECL_LATIN1_UTF8, Some("UTF-8"), 0),
+        ("é".into(), Some("UTF-8".into()))
+    );
     assert_eq!(
         xml(DECL_LATIN1_UTF8, Some("UTF-8"), XML_PARSE_IGNORE_ENC),
         ("é".into(), Some("UTF-8".into()))
@@ -49,8 +59,14 @@ fn the_override_and_ignore_enc_skip_the_declaration() {
 #[test]
 fn an_override_that_converts() {
     let b = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<r>\xe9</r>\n";
-    assert_eq!(xml(b, Some("ISO-8859-1"), 0), ("é".into(), Some("ISO-8859-1".into())));
-    assert_eq!(xml(b, Some("iso-8859-1"), XML_PARSE_IGNORE_ENC), ("é".into(), Some("ISO-8859-1".into())));
+    assert_eq!(
+        xml(b, Some("ISO-8859-1"), 0),
+        ("é".into(), Some("ISO-8859-1".into()))
+    );
+    assert_eq!(
+        xml(b, Some("iso-8859-1"), XML_PARSE_IGNORE_ENC),
+        ("é".into(), Some("ISO-8859-1".into()))
+    );
 }
 
 /// Without a declaration a UTF-8 override is still the encoding reported;
@@ -81,7 +97,10 @@ fn ignore_enc_keeps_a_byte_order_mark() {
 /// declaration decides.
 #[test]
 fn an_unknown_override_falls_back() {
-    assert_eq!(xml(DECL_LATIN1_UTF8, Some("no-such-encoding"), 0), xml(DECL_LATIN1_UTF8, None, 0));
+    assert_eq!(
+        xml(DECL_LATIN1_UTF8, Some("no-such-encoding"), 0),
+        xml(DECL_LATIN1_UTF8, None, 0)
+    );
 }
 
 /// SAX has no `encoding` argument; the flag applies there too.
@@ -126,7 +145,8 @@ fn html_ignore_enc_skips_the_meta_charset() {
     let b = b"<html><head><meta charset=\"utf-8\"></head><body><p>\xe9</p></body></html>\n";
     assert_eq!(html_p(b, None, 0).0, "\u{fffd}");
     assert_eq!(html_p(b, None, HTML_PARSE_IGNORE_ENC).0, "é");
-    let b = b"<html><head><meta charset=\"iso-8859-1\"></head><body><p>\xc3\xa9</p></body></html>\n";
+    let b =
+        b"<html><head><meta charset=\"iso-8859-1\"></head><body><p>\xc3\xa9</p></body></html>\n";
     assert_eq!(html_p(b, None, 0).0, "\u{c3}\u{a9}");
     // With the meta ignored the bytes are undeclared valid UTF-8, which
     // stays UTF-8: rusty_xml's one deliberate difference from libxml2's HTML
@@ -137,7 +157,8 @@ fn html_ignore_enc_skips_the_meta_charset() {
 /// HTML: the `encoding` argument wins over a `<meta>` charset.
 #[test]
 fn html_override_wins_over_the_meta_charset() {
-    let b = b"<html><head><meta charset=\"iso-8859-1\"></head><body><p>\xc3\xa9</p></body></html>\n";
+    let b =
+        b"<html><head><meta charset=\"iso-8859-1\"></head><body><p>\xc3\xa9</p></body></html>\n";
     assert_eq!(html_p(b, Some("UTF-8"), 0).0, "é");
 }
 

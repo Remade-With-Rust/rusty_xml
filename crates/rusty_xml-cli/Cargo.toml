@@ -1,12 +1,14 @@
 [package]
 name = "rusty_xml-cli"
 version.workspace = true
+readme.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
 homepage.workspace = true
-rust-version.workspace = true
+# rusty_alloc 2.x needs 1.88; the library crates keep the workspace's 1.85 (#99).
+rust-version = "1.88"
 description = "rxmlint — xmllint-shaped CLI for rusty_xml (does not shadow xmllint)"
 keywords.workspace = true
 categories.workspace = true

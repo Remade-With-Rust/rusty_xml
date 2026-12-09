@@ -20,11 +20,17 @@ fn attribute_declarations_are_indexed_per_element_type() {
             "<!ELEMENT e{i} EMPTY><!ATTLIST e{i} a CDATA #IMPLIED b CDATA #IMPLIED>"
         ));
     }
-    let body: String = (0..20_000).map(|i| format!("<p id=\"i{i}\" k=\"v\"/>")).collect();
+    let body: String = (0..20_000)
+        .map(|i| format!("<p id=\"i{i}\" k=\"v\"/>"))
+        .collect();
     let doc = parse(&format!("<!DOCTYPE r [{dtd}]><r>{body}</r>"));
     let t = Instant::now();
     assert_eq!(xml_validate_document(&doc), Ok(()));
-    assert!(t.elapsed() < Duration::from_secs(10), "took {:?}", t.elapsed());
+    assert!(
+        t.elapsed() < Duration::from_secs(10),
+        "took {:?}",
+        t.elapsed()
+    );
 }
 
 /// The checks that read the index report what they did before.
@@ -39,19 +45,31 @@ fn attribute_checks_report_as_before() {
         Err("attribute a of r is required".into())
     );
     assert_eq!(
-        check(&format!("{base}<!ATTLIST r a CDATA #FIXED 'x'>"), "<r a='y'/>"),
+        check(
+            &format!("{base}<!ATTLIST r a CDATA #FIXED 'x'>"),
+            "<r a='y'/>"
+        ),
         Err("attribute a must be x".into())
     );
     assert_eq!(
-        check(&format!("{base}<!ATTLIST r a (x|y) #IMPLIED>"), "<r a='z'/>"),
+        check(
+            &format!("{base}<!ATTLIST r a (x|y) #IMPLIED>"),
+            "<r a='z'/>"
+        ),
         Err("attribute a value not in enumeration".into())
     );
     assert_eq!(
-        check(&format!("{base}<!ATTLIST r a ID #IMPLIED b ID #IMPLIED>"), "<r a='p' b='q'/>"),
+        check(
+            &format!("{base}<!ATTLIST r a ID #IMPLIED b ID #IMPLIED>"),
+            "<r a='p' b='q'/>"
+        ),
         Err("Element r has 2 ID attributes".into())
     );
     assert_eq!(
-        check(&format!("{base}<!ATTLIST r a CDATA #IMPLIED>"), "<r z='1'/>"),
+        check(
+            &format!("{base}<!ATTLIST r a CDATA #IMPLIED>"),
+            "<r z='1'/>"
+        ),
         Err("No declaration for attribute z of element r".into())
     );
     // An element with several problems reports the same one every run:
@@ -59,7 +77,9 @@ fn attribute_checks_report_as_before() {
     for _ in 0..8 {
         assert_eq!(
             check(
-                &format!("{base}<!ATTLIST r m CDATA #REQUIRED c CDATA #REQUIRED x CDATA #REQUIRED>"),
+                &format!(
+                    "{base}<!ATTLIST r m CDATA #REQUIRED c CDATA #REQUIRED x CDATA #REQUIRED>"
+                ),
                 "<r/>"
             ),
             Err("attribute c of r is required".into())
@@ -72,31 +92,52 @@ fn attribute_checks_report_as_before() {
 fn mixed_content_checks_each_child_once() {
     let names = 400;
     let list: String = (0..names).map(|i| format!("|m{i}")).collect();
-    let decl: String = (0..names).map(|i| format!("<!ELEMENT m{i} EMPTY>")).collect();
-    let body: String = (0..20_000).map(|i| format!("t<m{}/>", names - 1 - (i % 3))).collect();
-    let doc = parse(&format!("<!DOCTYPE r [<!ELEMENT r (#PCDATA{list})*>{decl}<!ELEMENT z EMPTY>]><r>{body}</r>"));
+    let decl: String = (0..names)
+        .map(|i| format!("<!ELEMENT m{i} EMPTY>"))
+        .collect();
+    let body: String = (0..20_000)
+        .map(|i| format!("t<m{}/>", names - 1 - (i % 3)))
+        .collect();
+    let doc = parse(&format!(
+        "<!DOCTYPE r [<!ELEMENT r (#PCDATA{list})*>{decl}<!ELEMENT z EMPTY>]><r>{body}</r>"
+    ));
     let t = Instant::now();
     assert_eq!(xml_validate_document(&doc), Ok(()));
-    assert!(t.elapsed() < Duration::from_secs(10), "took {:?}", t.elapsed());
+    assert!(
+        t.elapsed() < Duration::from_secs(10),
+        "took {:?}",
+        t.elapsed()
+    );
     let bad = parse(&format!(
         "<!DOCTYPE r [<!ELEMENT r (#PCDATA{list})*>{decl}<!ELEMENT z EMPTY>]><r>t<m1/><z/></r>"
     ));
-    assert_eq!(xml_validate_document(&bad), Err("element z not allowed in mixed r".into()));
+    assert_eq!(
+        xml_validate_document(&bad),
+        Err("element z not allowed in mixed r".into())
+    );
 }
 
 fn repeated_choice(types: usize, names: usize) -> XmlDoc {
     let mut dtd = format!(
         "<!ELEMENT r ({})>",
-        (0..types).map(|t| format!("t{t}")).collect::<Vec<_>>().join(",")
+        (0..types)
+            .map(|t| format!("t{t}"))
+            .collect::<Vec<_>>()
+            .join(",")
     );
     for i in 0..names {
         dtd.push_str(&format!("<!ELEMENT b{i} EMPTY>"));
     }
     for t in 0..types {
-        let alts = (0..names).map(|i| format!("b{i}")).collect::<Vec<_>>().join("|");
+        let alts = (0..names)
+            .map(|i| format!("b{i}"))
+            .collect::<Vec<_>>()
+            .join("|");
         dtd.push_str(&format!("<!ELEMENT t{t} ({alts})*>"));
     }
-    let body: String = (0..types).map(|t| format!("<t{t}><b{}/><b0/></t{t}>", names - 1)).collect();
+    let body: String = (0..types)
+        .map(|t| format!("<t{t}><b{}/><b0/></t{t}>", names - 1))
+        .collect();
     parse(&format!("<!DOCTYPE r [{dtd}]><r>{body}</r>"))
 }
 
@@ -108,7 +149,11 @@ fn repeated_choices_share_their_follow_set() {
     assert_eq!(xml_validate_document(&repeated_choice(1, 4_000)), Ok(()));
     let t = Instant::now();
     assert_eq!(xml_validate_document(&repeated_choice(16, 2_000)), Ok(()));
-    assert!(t.elapsed() < Duration::from_secs(20), "took {:?}", t.elapsed());
+    assert!(
+        t.elapsed() < Duration::from_secs(20),
+        "took {:?}",
+        t.elapsed()
+    );
     // Still matches and mismatches.
     let mut doc = repeated_choice(1, 50);
     let r = doc.xml_doc_get_root_element().unwrap();
@@ -139,12 +184,16 @@ fn determinism_and_size_limits_hold_with_shared_sets() {
     let n = 3_000;
     let mut dtd = format!(
         "<!ELEMENT r ({})>",
-        (0..n).map(|i| format!("b{i}?")).collect::<Vec<_>>().join(",")
+        (0..n)
+            .map(|i| format!("b{i}?"))
+            .collect::<Vec<_>>()
+            .join(",")
     );
     for i in 0..n {
         dtd.push_str(&format!("<!ELEMENT b{i} EMPTY>"));
     }
-    let e = xml_validate_document(&parse(&format!("<!DOCTYPE r [{dtd}]><r><b0/></r>"))).unwrap_err();
+    let e =
+        xml_validate_document(&parse(&format!("<!DOCTYPE r [{dtd}]><r><b0/></r>"))).unwrap_err();
     assert!(e.contains("too large to validate against"), "{e}");
 }
 
@@ -159,10 +208,18 @@ fn schematron_interrupt_stops_inside_one_evaluation() {
     let deadline = t + Duration::from_millis(100);
     let by_clock = move || Instant::now() >= deadline;
     assert_eq!(
-        xml_schematron_validate_doc_with(SLOW_SCH.as_bytes(), &doc, &ParseSettings::new().with_interrupt(&by_clock)),
+        xml_schematron_validate_doc_with(
+            SLOW_SCH.as_bytes(),
+            &doc,
+            &ParseSettings::new().with_interrupt(&by_clock)
+        ),
         Err(ValidError::Interrupted)
     );
-    assert!(t.elapsed() < Duration::from_secs(3), "took {:?}", t.elapsed());
+    assert!(
+        t.elapsed() < Duration::from_secs(3),
+        "took {:?}",
+        t.elapsed()
+    );
 }
 
 /// An interrupt that never fires changes nothing, including for a test that
@@ -176,8 +233,12 @@ fn schematron_without_a_firing_interrupt_is_unchanged() {
         r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron"><pattern><rule context="/r"><assert test="count(f) = 2">two f</assert><assert test="((">broken</assert></rule></pattern></schema>"#,
     ] {
         assert_eq!(
-            xml_schematron_validate_doc_with(sch.as_bytes(), &doc, &ParseSettings::new().with_interrupt(&never))
-                .map_err(ValidError::into_message),
+            xml_schematron_validate_doc_with(
+                sch.as_bytes(),
+                &doc,
+                &ParseSettings::new().with_interrupt(&never)
+            )
+            .map_err(ValidError::into_message),
             xml_schematron_validate_doc(sch.as_bytes(), &doc),
             "{sch}"
         );

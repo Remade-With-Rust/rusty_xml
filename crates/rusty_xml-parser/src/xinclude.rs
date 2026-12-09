@@ -1,8 +1,8 @@
 //! XInclude 1.0. Resource fetch is caller-supplied; the library never opens the network.
 
-use rusty_xml_tree::{NodeId, NodeKind, ParseSettings, Walk, XmlDoc};
-use rusty_xml_core::{interrupted_error, XmlError};
 use crate::parse::{default_parse_options, xml_read_memory_with};
+use rusty_xml_core::{interrupted_error, XmlError};
+use rusty_xml_tree::{NodeId, NodeKind, ParseSettings, Walk, XmlDoc};
 
 const XI: &str = "http://www.w3.org/2001/XInclude";
 
@@ -92,7 +92,9 @@ where
     F: FnMut(&str) -> Result<Vec<u8>, String>,
 {
     let href = doc.xml_get_prop(id, "href");
-    let parse = doc.xml_get_prop(id, "parse").unwrap_or_else(|| "xml".into());
+    let parse = doc
+        .xml_get_prop(id, "parse")
+        .unwrap_or_else(|| "xml".into());
     let parent = doc.parent(id).unwrap_or(NodeId::DOCUMENT);
     if let Some(h) = href {
         match loader(&h) {
@@ -114,8 +116,13 @@ where
                     doc.xml_unlink_node(id);
                     return Ok(true);
                 }
-                let included =
-                    xml_read_memory_with(&bytes, Some(&h), None, default_parse_options(), settings)?;
+                let included = xml_read_memory_with(
+                    &bytes,
+                    Some(&h),
+                    None,
+                    default_parse_options(),
+                    settings,
+                )?;
                 if let Some(root) = included.xml_doc_get_root_element() {
                     graft(doc, parent, id, &included, root);
                     doc.xml_unlink_node(id);

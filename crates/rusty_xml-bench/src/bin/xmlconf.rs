@@ -207,7 +207,14 @@ fn oracle(path: &Path, want_validation: bool, old10: bool) -> (bool, bool) {
     if !run(&[]) {
         return (false, false);
     }
-    (true, if want_validation { run(&["--valid"]) } else { true })
+    (
+        true,
+        if want_validation {
+            run(&["--valid"])
+        } else {
+            true
+        },
+    )
 }
 
 fn expected(ty: &str, parsed: bool, valid: bool) -> bool {
@@ -272,10 +279,7 @@ fn main() {
         // those as failures would flatter nobody. libxml2's runner skips any
         // case whose RECOMMENDATION it does not recognise, which is the same
         // set plus the 1.1 namespace cases.
-        if c.version == "1.1"
-            || c.rec == "XML1.1"
-            || c.rec == "NS1.1"
-            || c.rec == "NS1.1-errata1e"
+        if c.version == "1.1" || c.rec == "XML1.1" || c.rec == "NS1.1" || c.rec == "NS1.1-errata1e"
         {
             skip_11 += 1;
             continue;
@@ -347,9 +351,9 @@ fn main() {
     );
     println!();
     if use_oracle {
-        println!("  {:<10}{:>7}   {:<18}{}", "type", "n", "rusty_xml", "libxml2");
+        println!("  type           n   rusty_xml         libxml2");
     } else {
-        println!("  {:<10}{:>7}   {}", "type", "n", "rusty_xml");
+        println!("  type           n   rusty_xml");
     }
     let mut tot = Tally::default();
     let mut ctot = Tally::default();

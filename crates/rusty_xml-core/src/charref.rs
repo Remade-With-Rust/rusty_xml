@@ -88,7 +88,15 @@ mod tests {
     #[test]
     fn agrees_with_from_str_radix_on_digit_strings() {
         for radix in [10u32, 16] {
-            for s in ["0", "9", "00000000000065", "10ffff", "ffffffff", "fffffffff", "4294967296"] {
+            for s in [
+                "0",
+                "9",
+                "00000000000065",
+                "10ffff",
+                "ffffffff",
+                "fffffffff",
+                "4294967296",
+            ] {
                 if s.bytes().all(|b| (b as char).is_digit(radix)) {
                     let old = u32::from_str_radix(s, radix).ok();
                     assert_eq!(value(s.as_bytes(), radix).ok(), old, "{s} radix {radix}");

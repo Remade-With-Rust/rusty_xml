@@ -28,11 +28,11 @@
 
 use std::borrow::Cow;
 
+use crate::html_entities::{decode_html, Nul};
+use crate::html_tags as tags;
 use rusty_xml_core::{
     is_single_byte, single_byte_to_utf8, xml_parse_char_encoding, XmlCharEncoding,
 };
-use crate::html_entities::{decode_html, Nul};
-use crate::html_tags as tags;
 
 /// Where and how the input switches away from UTF-8.
 #[derive(Debug, PartialEq, Eq)]

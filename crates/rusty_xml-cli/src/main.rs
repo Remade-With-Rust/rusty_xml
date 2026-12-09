@@ -9,10 +9,10 @@ static ALLOC: rusty_xml_alloc::Allocator = rusty_xml_alloc::NEW;
 
 use rusty_xml::{
     default_parse_options, html_read_memory, xml_c14n_doc_dump_memory, xml_create_push_parser_ctxt,
-    xml_ctxt_set_expected_length, xml_parse_chunk, xml_read_memory, xml_reader_for_memory, xml_relaxng_validate_doc,
-    xml_sax_parse_memory, xml_save_doc, xml_schema_validate_doc, xml_schematron_validate_doc,
-    xml_validate_document, xml_xpath_eval, SaxRecorder, XmlXPathContext, XML_SAVE_FORMAT,
-    XML_SAVE_NO_DECL, XML_SAVE_NO_EMPTY,
+    xml_ctxt_set_expected_length, xml_parse_chunk, xml_read_memory, xml_reader_for_memory,
+    xml_relaxng_validate_doc, xml_save_doc, xml_sax_parse_memory, xml_schema_validate_doc,
+    xml_schematron_validate_doc, xml_validate_document, xml_xpath_eval, SaxRecorder,
+    XmlXPathContext, XML_SAVE_FORMAT, XML_SAVE_NO_DECL, XML_SAVE_NO_EMPTY,
 };
 use std::env;
 use std::io::{self, Read, Write};
@@ -101,7 +101,7 @@ fn main() {
             }
             "--help" | "-h" => usage(),
             "--" => {
-                files.extend(args.drain(..));
+                files.append(&mut args);
             }
             s if s.starts_with('-') && s != "-" => {
                 eprintln!("rxmlint: unknown option {s}");

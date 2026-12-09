@@ -3,7 +3,7 @@
 use crate::interrupt::{NoPoll, Poll};
 use crate::ValidError;
 use rusty_xml_parser::{default_parse_options, xml_read_memory};
-use rusty_xml_tree::{InterruptPoll, ParseSettings, NodeId, NodeKind, Walk, XmlDoc};
+use rusty_xml_tree::{InterruptPoll, NodeId, NodeKind, ParseSettings, Walk, XmlDoc};
 use std::cell::Cell;
 use std::collections::HashMap;
 
@@ -78,8 +78,8 @@ pub fn xml_relaxng_validate_doc_with(
 
 fn relaxng_validate<P: Poll>(rng_xml: &[u8], doc: &XmlDoc, poll: &mut P) -> Result<(), ValidError> {
     poll.check()?;
-    let rng_doc = xml_read_memory(rng_xml, None, None, default_parse_options())
-        .map_err(|e| e.to_string())?;
+    let rng_doc =
+        xml_read_memory(rng_xml, None, None, default_parse_options()).map_err(|e| e.to_string())?;
     poll.check()?;
     let schema = compile(&rng_doc)?;
     let root = doc.xml_doc_get_root_element().ok_or("no root")?;
@@ -332,7 +332,6 @@ fn compile_group_children(doc: &XmlDoc, id: NodeId) -> Pat {
     }
 }
 
-
 /// One validation: the schema, the instance, the interrupt poll and the
 /// current recursion depth.
 struct Cx<'a, P: Poll> {
@@ -386,7 +385,11 @@ struct Fnv(u64);
 
 impl std::hash::Hasher for Fnv {
     fn write(&mut self, bytes: &[u8]) {
-        let mut h = if self.0 == 0 { 0xcbf2_9ce4_8422_2325 } else { self.0 };
+        let mut h = if self.0 == 0 {
+            0xcbf2_9ce4_8422_2325
+        } else {
+            self.0
+        };
         for &b in bytes {
             h ^= u64::from(b);
             h = h.wrapping_mul(0x0100_0000_01b3);
@@ -664,14 +667,14 @@ fn consume_value(doc: &XmlDoc, v: &str, c: &Content, st: &mut St) -> Step {
 #[inline(never)]
 fn find_named(doc: &XmlDoc, c: &Content, st: &St, name: &str) -> Option<usize> {
     let mut t = st.taken.iter().peekable();
-    for i in st.pos..c.els.len() {
+    for (i, &el) in c.els.iter().enumerate().skip(st.pos) {
         while t.peek().is_some_and(|&&x| x < i) {
             t.next();
         }
         if t.peek() == Some(&&i) {
             continue;
         }
-        if doc.name(c.els[i]) == name {
+        if doc.name(el) == name {
             return Some(i);
         }
     }
@@ -734,7 +737,10 @@ fn s2_attribute(name: &str, inner: &Pat, c: &Content, input: Vec<S2>) -> Vec<S2>
                 continue;
             }
         }
-        out.push(S2 { used: s.used | (1 << i), ..s });
+        out.push(S2 {
+            used: s.used | (1 << i),
+            ..s
+        });
     }
     out
 }
@@ -751,7 +757,10 @@ impl<'a, P: Poll> Cx<'a, P> {
     }
 
     fn def(&self, n: &str) -> Result<&'a Pat, ValidError> {
-        self.schema.defs.get(n).ok_or_else(|| fail("undefined ref ", n))
+        self.schema
+            .defs
+            .get(n)
+            .ok_or_else(|| fail("undefined ref ", n))
     }
 
     fn match_element(&mut self, pat: &'a Pat, id: NodeId) -> Step {
@@ -1069,7 +1078,10 @@ impl<'a, P: Poll> Cx<'a, P> {
                     u64::MAX >> (64 - c.attrs.len())
                 };
                 let text_ok = |s: &S2| s.text || c.texts.is_empty();
-                if states.iter().any(|s| s.pos == n && s.used == all && text_ok(s)) {
+                if states
+                    .iter()
+                    .any(|s| s.pos == n && s.used == all && text_ok(s))
+                {
                     Ok(())
                 } else {
                     Err(first)
@@ -1236,7 +1248,10 @@ impl<'a, P: Poll> Cx<'a, P> {
                 }
             };
             if ok {
-                out.push(S2 { pos: s.pos + 1, ..s });
+                out.push(S2 {
+                    pos: s.pos + 1,
+                    ..s
+                });
             }
         }
         // Distinct inputs map to distinct outputs.

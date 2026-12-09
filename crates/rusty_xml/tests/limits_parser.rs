@@ -6,13 +6,13 @@
 //! Expected outcomes come from the pinned oracle, `xmllint` 2.15.3.
 
 use rusty_xml::{
-    default_parse_options, html_read_memory, html_read_memory_with, ParseSettings, NodeId,
-    NodeKind, XmlDoc, xml_create_push_parser_ctxt, xml_ctxt_is_stopped,
-    xml_ctxt_set_max_amplification, xml_parse_chunk, xml_parse_chunk_interruptible,
-    xml_read_memory, xml_read_memory_with, xml_sax_parse_memory, xml_sax_parse_memory_with,
-    xml_save_doc, xml_stop_parser, xml_xinclude_process, NeverInterrupt, SaxAttr, SaxHandler,
-    SaxRecorder, XmlError, XML_ERR_ENTITY_LOOP, XML_ERR_RESOURCE_LIMIT, XML_ERR_USER_STOP,
-    XML_PARSE_HUGE, XML_PARSE_RECOVER,
+    default_parse_options, html_read_memory, html_read_memory_with, xml_create_push_parser_ctxt,
+    xml_ctxt_is_stopped, xml_ctxt_set_max_amplification, xml_parse_chunk,
+    xml_parse_chunk_interruptible, xml_read_memory, xml_read_memory_with, xml_save_doc,
+    xml_sax_parse_memory, xml_sax_parse_memory_with, xml_stop_parser, xml_xinclude_process,
+    NeverInterrupt, NodeId, NodeKind, ParseSettings, SaxAttr, SaxHandler, SaxRecorder, XmlDoc,
+    XmlError, XML_ERR_ENTITY_LOOP, XML_ERR_RESOURCE_LIMIT, XML_ERR_USER_STOP, XML_PARSE_HUGE,
+    XML_PARSE_RECOVER,
 };
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,15 +53,32 @@ fn code(r: Result<rusty_xml::XmlDoc, XmlError>) -> i32 {
 #[test]
 fn flat_entity_amplification_matches_libxml2() {
     let opts = default_parse_options();
-    for (n, want) in [(980, 0), (1_000, XML_ERR_RESOURCE_LIMIT), (100_000, XML_ERR_RESOURCE_LIMIT)] {
-        assert_eq!(code(xml_read_memory(&flat_bomb(n), None, None, opts)), want, "content, {n} refs");
+    for (n, want) in [
+        (980, 0),
+        (1_000, XML_ERR_RESOURCE_LIMIT),
+        (100_000, XML_ERR_RESOURCE_LIMIT),
+    ] {
+        assert_eq!(
+            code(xml_read_memory(&flat_bomb(n), None, None, opts)),
+            want,
+            "content, {n} refs"
+        );
     }
     for (n, want) in [(980, 0), (1_000, XML_ERR_RESOURCE_LIMIT)] {
-        assert_eq!(code(xml_read_memory(&flat_bomb_attr(n), None, None, opts)), want, "attribute, {n} refs");
+        assert_eq!(
+            code(xml_read_memory(&flat_bomb_attr(n), None, None, opts)),
+            want,
+            "attribute, {n} refs"
+        );
     }
     // XML_PARSE_HUGE does not lift the ratio in libxml2 2.15 either.
     assert_eq!(
-        code(xml_read_memory(&flat_bomb(1_000), None, None, opts | XML_PARSE_HUGE)),
+        code(xml_read_memory(
+            &flat_bomb(1_000),
+            None,
+            None,
+            opts | XML_PARSE_HUGE
+        )),
         XML_ERR_RESOURCE_LIMIT
     );
     let e = xml_read_memory(&flat_bomb(1_000), None, None, opts).unwrap_err();
@@ -90,7 +107,10 @@ fn spliced_entity_amplification_is_charged() {
     };
     let opts = default_parse_options();
     assert_eq!(code(xml_read_memory(&bomb(900), None, None, opts)), 0);
-    assert_eq!(code(xml_read_memory(&bomb(1_000), None, None, opts)), XML_ERR_RESOURCE_LIMIT);
+    assert_eq!(
+        code(xml_read_memory(&bomb(1_000), None, None, opts)),
+        XML_ERR_RESOURCE_LIMIT
+    );
 }
 
 /// #40: `xmlCtxtSetMaxAmplification`, for one-shot and push parses.
@@ -98,10 +118,25 @@ fn spliced_entity_amplification_is_charged() {
 fn max_amplification_is_settable() {
     let opts = default_parse_options();
     let lenient = ParseSettings::new().with_max_amplification(1_000);
-    assert_eq!(code(xml_read_memory_with(&flat_bomb(1_000), None, None, opts, &lenient)), 0);
+    assert_eq!(
+        code(xml_read_memory_with(
+            &flat_bomb(1_000),
+            None,
+            None,
+            opts,
+            &lenient
+        )),
+        0
+    );
     let strict = ParseSettings::new().with_max_amplification(1);
     assert_eq!(
-        code(xml_read_memory_with(&flat_bomb(1_000), None, None, opts, &strict)),
+        code(xml_read_memory_with(
+            &flat_bomb(1_000),
+            None,
+            None,
+            opts,
+            &strict
+        )),
         XML_ERR_RESOURCE_LIMIT
     );
 
@@ -132,7 +167,10 @@ fn entity_graph_is_checked_in_linear_time() {
         &b"<!DOCTYPE r [<!ENTITY a \"&b;\"><!ENTITY b \"&a;\">]><r>&a;</r>"[..],
         &b"<!DOCTYPE r [<!ENTITY a \"<x>&a;</x>\">]><r>&a;</r>"[..],
     ] {
-        assert_eq!(code(xml_read_memory(doc, None, None, opts)), XML_ERR_ENTITY_LOOP);
+        assert_eq!(
+            code(xml_read_memory(doc, None, None, opts)),
+            XML_ERR_ENTITY_LOOP
+        );
     }
 
     let n = 20_000;
@@ -143,7 +181,11 @@ fn entity_graph_is_checked_in_linear_time() {
     d.push_str(&format!("<!ENTITY e{n} \"x\">]><r/>"));
     let t = std::time::Instant::now();
     xml_read_memory(d.as_bytes(), None, None, opts).expect("a long chain is not a loop");
-    assert!(t.elapsed().as_secs() < 10, "entity graph check took {:?}", t.elapsed());
+    assert!(
+        t.elapsed().as_secs() < 10,
+        "entity graph check took {:?}",
+        t.elapsed()
+    );
 
     // An ATTLIST default and an entity may share a name; that is not a loop.
     // xmllint accepts this, and it was reported as one.
@@ -158,10 +200,12 @@ fn push_all(chunks: &[&[u8]], options: i32) -> Vec<Result<bool, (i32, u32, u32)>
     chunks
         .iter()
         .enumerate()
-        .map(|(i, c)| match xml_parse_chunk(&mut ctxt, c, i32::from(i == last)) {
-            Ok(d) => Ok(d.is_some()),
-            Err(e) => Err((e.code, e.line, e.col)),
-        })
+        .map(
+            |(i, c)| match xml_parse_chunk(&mut ctxt, c, i32::from(i == last)) {
+                Ok(d) => Ok(d.is_some()),
+                Err(e) => Err((e.code, e.line, e.col)),
+            },
+        )
         .collect()
 }
 
@@ -200,7 +244,9 @@ fn push_parser_recovers_like_a_one_shot_parse() {
     assert!(xml_parse_chunk(&mut ctxt, chunks[0], 0).unwrap().is_none());
     assert!(xml_parse_chunk(&mut ctxt, chunks[1], 0).unwrap().is_none());
     assert_eq!(ctxt.last_error().map(|e| e.code), Some(76));
-    let doc = xml_parse_chunk(&mut ctxt, chunks[2], 1).unwrap().expect("partial tree");
+    let doc = xml_parse_chunk(&mut ctxt, chunks[2], 1)
+        .unwrap()
+        .expect("partial tree");
     let one_shot = xml_read_memory(&chunks.concat(), None, None, opts).unwrap();
     assert_eq!(xml_save_doc(&doc, 0), xml_save_doc(&one_shot, 0));
 }
@@ -213,7 +259,10 @@ fn push_parser_can_be_stopped() {
     xml_stop_parser(&mut ctxt);
     assert!(xml_ctxt_is_stopped(&ctxt));
     for _ in 0..2 {
-        assert_eq!(xml_parse_chunk(&mut ctxt, b"<b/></r>", 1).unwrap_err().code, XML_ERR_USER_STOP);
+        assert_eq!(
+            xml_parse_chunk(&mut ctxt, b"<b/></r>", 1).unwrap_err().code,
+            XML_ERR_USER_STOP
+        );
     }
 }
 
@@ -275,7 +324,10 @@ fn sax_handler_can_stop_the_parse() {
         matches!(last, rusty_xml::SaxEvent::StartElementNs { local, .. } if local == "a"),
         "the stopping callback is the last event, got {last:?}"
     );
-    assert_eq!(h.ends_document, 1, "endDocument is still delivered, as in libxml2");
+    assert_eq!(
+        h.ends_document, 1,
+        "endDocument is still delivered, as in libxml2"
+    );
 
     // Stopping on the last start tag still fails the parse.
     let mut h = Stopper {
@@ -307,7 +359,8 @@ fn sax_handler_can_stop_the_parse() {
 
 fn sample_docs() -> Vec<Vec<u8>> {
     let mut v: Vec<Vec<u8>> = vec![
-        b"<?xml version=\"1.0\"?><r a=\"1\"><!--c--><?pi x?><a>t&amp;u</a><![CDATA[<x>]]></r>".to_vec(),
+        b"<?xml version=\"1.0\"?><r a=\"1\"><!--c--><?pi x?><a>t&amp;u</a><![CDATA[<x>]]></r>"
+            .to_vec(),
         b"<!DOCTYPE r [<!ENTITY e \"<b>x</b>\"><!ATTLIST r d CDATA \"v\">]><r>&e;&e;</r>".to_vec(),
         b"<r><unclosed></r>".to_vec(),
         b"<p:r xmlns:p=\"u\"><p:a p:x=\"1\"/>text</p:r>".to_vec(),
@@ -330,22 +383,48 @@ fn saved(r: &Result<rusty_xml::XmlDoc, XmlError>) -> Result<Vec<u8>, XmlError> {
 #[test]
 fn uninterrupted_calls_match_the_plain_calls() {
     let never = AtomicBool::new(false);
-    for opts in [default_parse_options(), default_parse_options() | XML_PARSE_RECOVER] {
+    for opts in [
+        default_parse_options(),
+        default_parse_options() | XML_PARSE_RECOVER,
+    ] {
         for d in sample_docs() {
             let plain = xml_read_memory(&d, None, None, opts);
-            let polled = xml_read_memory_with(&d, None, None, opts, &ParseSettings::new().with_interrupt(&never));
+            let polled = xml_read_memory_with(
+                &d,
+                None,
+                None,
+                opts,
+                &ParseSettings::new().with_interrupt(&never),
+            );
             assert_eq!(saved(&plain), saved(&polled));
-            let polled = xml_read_memory_with(&d, None, None, opts, &ParseSettings::new().with_interrupt(&NeverInterrupt));
+            let polled = xml_read_memory_with(
+                &d,
+                None,
+                None,
+                opts,
+                &ParseSettings::new().with_interrupt(&NeverInterrupt),
+            );
             assert_eq!(saved(&plain), saved(&polled));
 
             let plain = html_read_memory(&d, None, None, 0);
-            let polled = html_read_memory_with(&d, None, None, 0, &ParseSettings::new().with_interrupt(&never));
+            let polled = html_read_memory_with(
+                &d,
+                None,
+                None,
+                0,
+                &ParseSettings::new().with_interrupt(&never),
+            );
             assert_eq!(saved(&plain), saved(&polled));
 
             let mut a = SaxRecorder::default();
             let mut b = SaxRecorder::default();
             let ra = xml_sax_parse_memory(&d, opts, &mut a);
-            let rb = xml_sax_parse_memory_with(&d, opts, &mut b, &ParseSettings::new().with_interrupt(&never));
+            let rb = xml_sax_parse_memory_with(
+                &d,
+                opts,
+                &mut b,
+                &ParseSettings::new().with_interrupt(&never),
+            );
             assert_eq!(saved(&ra), saved(&rb));
             assert_eq!(a.events, b.events);
 
@@ -353,7 +432,8 @@ fn uninterrupted_calls_match_the_plain_calls() {
             let mut ctxt2 = xml_create_push_parser_ctxt(&[], None, None, opts);
             for c in d.chunks(64) {
                 let x = xml_parse_chunk(&mut ctxt, c, 0).map(|o| o.is_some());
-                let y = xml_parse_chunk_interruptible(&mut ctxt2, c, 0, &never).map(|o| o.is_some());
+                let y =
+                    xml_parse_chunk_interruptible(&mut ctxt2, c, 0, &never).map(|o| o.is_some());
                 assert_eq!(x, y);
             }
             let x = xml_parse_chunk(&mut ctxt, &[], 1).map(|o| o.map(|d| xml_save_doc(&d, 0)));
@@ -370,20 +450,49 @@ fn uninterrupted_calls_match_the_plain_calls() {
 fn interrupt_stops_every_parser() {
     let fired = AtomicBool::new(true);
     let doc = &sample_docs()[4];
-    for opts in [default_parse_options(), default_parse_options() | XML_PARSE_RECOVER] {
-        assert_eq!(code(xml_read_memory_with(doc, None, None, opts, &ParseSettings::new().with_interrupt(&fired))), XML_ERR_USER_STOP);
+    for opts in [
+        default_parse_options(),
+        default_parse_options() | XML_PARSE_RECOVER,
+    ] {
+        assert_eq!(
+            code(xml_read_memory_with(
+                doc,
+                None,
+                None,
+                opts,
+                &ParseSettings::new().with_interrupt(&fired)
+            )),
+            XML_ERR_USER_STOP
+        );
         let mut rec = SaxRecorder::default();
         assert_eq!(
-            code(xml_sax_parse_memory_with(doc, opts, &mut rec, &ParseSettings::new().with_interrupt(&fired))),
+            code(xml_sax_parse_memory_with(
+                doc,
+                opts,
+                &mut rec,
+                &ParseSettings::new().with_interrupt(&fired)
+            )),
             XML_ERR_USER_STOP
         );
         let mut ctxt = xml_create_push_parser_ctxt(&[], None, None, opts);
         let e = xml_parse_chunk_interruptible(&mut ctxt, doc, 1, &fired).unwrap_err();
         assert_eq!(e.code, XML_ERR_USER_STOP);
         assert!(xml_ctxt_is_stopped(&ctxt));
-        assert_eq!(xml_parse_chunk(&mut ctxt, &[], 1).unwrap_err().code, XML_ERR_USER_STOP);
+        assert_eq!(
+            xml_parse_chunk(&mut ctxt, &[], 1).unwrap_err().code,
+            XML_ERR_USER_STOP
+        );
     }
-    assert_eq!(code(html_read_memory_with(doc, None, None, 0, &ParseSettings::new().with_interrupt(&fired))), XML_ERR_USER_STOP);
+    assert_eq!(
+        code(html_read_memory_with(
+            doc,
+            None,
+            None,
+            0,
+            &ParseSettings::new().with_interrupt(&fired)
+        )),
+        XML_ERR_USER_STOP
+    );
 
     // Fires on the third poll: the parse stops long before the 5,000 items.
     for parse in 0..2 {
@@ -393,9 +502,21 @@ fn interrupt_stops_every_parser() {
             polls.get() >= 3
         };
         let r = if parse == 0 {
-            xml_read_memory_with(doc, None, None, default_parse_options(), &ParseSettings::new().with_interrupt(&third))
+            xml_read_memory_with(
+                doc,
+                None,
+                None,
+                default_parse_options(),
+                &ParseSettings::new().with_interrupt(&third),
+            )
         } else {
-            html_read_memory_with(doc, None, None, 0, &ParseSettings::new().with_interrupt(&third))
+            html_read_memory_with(
+                doc,
+                None,
+                None,
+                0,
+                &ParseSettings::new().with_interrupt(&third),
+            )
         };
         assert_eq!(code(r), XML_ERR_USER_STOP);
         assert_eq!(polls.get(), 3, "no poll after it fired");
@@ -410,8 +531,14 @@ fn interrupt_stops_every_parser() {
     }
     huge.push_str("</r>");
     let t = std::thread::spawn(move || {
-        xml_read_memory_with(huge.as_bytes(), None, None, default_parse_options(), &ParseSettings::new().with_interrupt(&*f2))
-            .map(|d| d.len())
+        xml_read_memory_with(
+            huge.as_bytes(),
+            None,
+            None,
+            default_parse_options(),
+            &ParseSettings::new().with_interrupt(&*f2),
+        )
+        .map(|d| d.len())
     });
     flag.store(true, Ordering::Relaxed);
     let r = t.join().unwrap();
@@ -430,7 +557,10 @@ fn xinclude_handles_any_depth() {
     let deep = format!("<r>{}{}</r>", "<a>".repeat(n), "</a>".repeat(n));
     let opts = default_parse_options() | XML_PARSE_HUGE;
     let mut doc = xml_read_memory(deep.as_bytes(), None, None, opts).unwrap();
-    assert_eq!(xml_xinclude_process(&mut doc, |_| Err("none".into())).unwrap(), 0);
+    assert_eq!(
+        xml_xinclude_process(&mut doc, |_| Err("none".into())).unwrap(),
+        0
+    );
 
     let inc = format!(
         "<r xmlns:xi=\"http://www.w3.org/2001/XInclude\">{}<xi:include href=\"x\"/>{}</r>",
@@ -459,14 +589,21 @@ fn parameter_entity_amplification_is_bounded() {
     let pe = |depth: usize| {
         let mut d = String::from("<!ENTITY % a0 \"<!-- xxxxxxxx -->\">");
         for i in 1..=depth {
-            d.push_str(&format!("<!ENTITY % a{i} \"{}\">", format!("&#37;a{};", i - 1).repeat(10)));
+            d.push_str(&format!(
+                "<!ENTITY % a{i} \"{}\">",
+                format!("&#37;a{};", i - 1).repeat(10)
+            ));
         }
         format!("<!DOCTYPE r [{d}%a{depth};]><r/>").into_bytes()
     };
     let opts = default_parse_options();
     assert_eq!(code(xml_read_memory(&pe(4), None, None, opts)), 0);
     for depth in [5, 6, 9] {
-        assert_eq!(code(xml_read_memory(&pe(depth), None, None, opts)), XML_ERR_RESOURCE_LIMIT, "{depth} levels");
+        assert_eq!(
+            code(xml_read_memory(&pe(depth), None, None, opts)),
+            XML_ERR_RESOURCE_LIMIT,
+            "{depth} levels"
+        );
     }
 }
 
@@ -485,7 +622,10 @@ fn spliced_entities_do_not_copy_the_dtd() {
     let doc = xml_read_memory(d.as_bytes(), None, None, default_parse_options()).unwrap();
     assert!(t.elapsed().as_secs() < 10, "took {:?}", t.elapsed());
     assert!(doc.len() > 60_000);
-    assert!(doc.dtd.as_ref().is_some_and(|x| x.entities.len() == 2_001), "the DTD is intact");
+    assert!(
+        doc.dtd.as_ref().is_some_and(|x| x.entities.len() == 2_001),
+        "the DTD is intact"
+    );
 }
 
 /// #41: namespace lookup walked every open element, so 200,000 nested
@@ -508,8 +648,14 @@ fn namespace_lookup_does_not_walk_the_depth() {
         .map(rusty_xml::NodeId)
         .find(|&i| doc.kind(i) == rusty_xml::NodeKind::Element && doc.name(i) == "z")
         .unwrap();
-    assert_eq!(doc.ns_uri(z), Some("top"), "an outer binding still resolves through the index");
-    let decls: String = (0..10_000).map(|i| format!(" xmlns:p{i}=\"u{i}\"")).collect();
+    assert_eq!(
+        doc.ns_uri(z),
+        Some("top"),
+        "an outer binding still resolves through the index"
+    );
+    let decls: String = (0..10_000)
+        .map(|i| format!(" xmlns:p{i}=\"u{i}\""))
+        .collect();
     let wide = format!("<r{decls}>{}</r>", "<p0:e/>".repeat(50_000));
     let doc = xml_read_memory(wide.as_bytes(), None, None, opts).unwrap();
     let e = (0..doc.len() as u32)
@@ -595,12 +741,16 @@ fn push_parser_keeps_the_amplification_total_across_chunks() {
     )
     .into_bytes();
     let opts = default_parse_options();
-    assert_eq!(code(xml_read_memory(&doc, None, None, opts)), XML_ERR_RESOURCE_LIMIT);
+    assert_eq!(
+        code(xml_read_memory(&doc, None, None, opts)),
+        XML_ERR_RESOURCE_LIMIT
+    );
     for size in [4, 512, 1024, 4096] {
         let chunks: Vec<&[u8]> = doc.chunks(size).collect();
         let got = push_all(&chunks, opts);
         assert!(
-            got.iter().any(|r| matches!(r, Err((c, _, _)) if *c == XML_ERR_RESOURCE_LIMIT)),
+            got.iter()
+                .any(|r| matches!(r, Err((c, _, _)) if *c == XML_ERR_RESOURCE_LIMIT)),
             "{size}-byte chunks: {got:?}"
         );
     }
@@ -612,13 +762,21 @@ fn push_parser_keeps_the_amplification_total_across_chunks() {
 #[test]
 fn flat_parameter_entity_amplification_matches_libxml2() {
     let pe = |n: usize| {
-        format!("<!DOCTYPE r [<!ENTITY % p \"<!-- {} -->\">{}]><r/>", "x".repeat(1000), "%p;".repeat(n))
-            .into_bytes()
+        format!(
+            "<!DOCTYPE r [<!ENTITY % p \"<!-- {} -->\">{}]><r/>",
+            "x".repeat(1000),
+            "%p;".repeat(n)
+        )
+        .into_bytes()
     };
     let opts = default_parse_options();
     assert_eq!(code(xml_read_memory(&pe(900), None, None, opts)), 0);
     for n in [1000, 20_000] {
-        assert_eq!(code(xml_read_memory(&pe(n), None, None, opts)), XML_ERR_RESOURCE_LIMIT, "{n} references");
+        assert_eq!(
+            code(xml_read_memory(&pe(n), None, None, opts)),
+            XML_ERR_RESOURCE_LIMIT,
+            "{n} references"
+        );
     }
 }
 
@@ -634,8 +792,16 @@ fn recovering_reads_report_the_error_they_survived() {
 
     let doc = xml_read_memory(bad, None, None, opts).expect("recovered");
     assert_eq!(doc.warnings.len(), 1, "{:?}", doc.warnings);
-    assert!(doc.warnings[0].contains("error code 76"), "{:?}", doc.warnings);
-    assert!(doc.warnings[0].contains("Opening and ending tag mismatch"), "{:?}", doc.warnings);
+    assert!(
+        doc.warnings[0].contains("error code 76"),
+        "{:?}",
+        doc.warnings
+    );
+    assert!(
+        doc.warnings[0].contains("Opening and ending tag mismatch"),
+        "{:?}",
+        doc.warnings
+    );
 
     let mut ctxt = xml_new_parser_ctxt();
     xml_ctxt_read_memory(&mut ctxt, bad, None, None, opts).expect("recovered");
@@ -649,16 +815,26 @@ fn recovering_reads_report_the_error_they_survived() {
     let mut push = xml_create_push_parser_ctxt(&[], None, None, opts);
     let mut last = None;
     for (i, c) in chunks.iter().enumerate() {
-        if let Some(d) = xml_parse_chunk(&mut push, c, i32::from(i + 1 == chunks.len())).expect("recovered") {
+        if let Some(d) =
+            xml_parse_chunk(&mut push, c, i32::from(i + 1 == chunks.len())).expect("recovered")
+        {
             last = Some(d);
         }
     }
     let pushed = last.expect("tree on the terminating chunk");
-    assert!(pushed.warnings.iter().any(|w| w.contains("error code 76")), "{:?}", pushed.warnings);
+    assert!(
+        pushed.warnings.iter().any(|w| w.contains("error code 76")),
+        "{:?}",
+        pushed.warnings
+    );
 
     // The amplification error is reported the same way.
     let doc = xml_read_memory(&flat_bomb(100_000), None, None, opts).expect("recovered");
-    assert!(doc.warnings.iter().any(|w| w.contains("error code 114")), "{:?}", doc.warnings);
+    assert!(
+        doc.warnings.iter().any(|w| w.contains("error code 114")),
+        "{:?}",
+        doc.warnings
+    );
 }
 
 fn count_elements(doc: &XmlDoc, name: &str) -> usize {
@@ -686,7 +862,9 @@ fn nested_divs(n: usize) -> String {
 /// byte-for-byte outputs are fixtures under `html_fixtures/cases/depth-*`).
 #[test]
 fn html_nesting_cap_matches_libxml2() {
-    let read = |n: usize, opts: i32| html_read_memory(nested_divs(n).as_bytes(), None, None, opts).unwrap();
+    let read = |n: usize, opts: i32| {
+        html_read_memory(nested_divs(n).as_bytes(), None, None, opts).unwrap()
+    };
     let doc = read(254, 0);
     assert_eq!(count_elements(&doc, "div"), 254);
     assert_eq!(count_elements(&doc, "p"), 1);
@@ -694,7 +872,11 @@ fn html_nesting_cap_matches_libxml2() {
     for n in [255, 300, 200_000] {
         let doc = read(n, 0);
         assert_eq!(count_elements(&doc, "div"), 254, "n = {n}");
-        assert_eq!(count_elements(&doc, "p"), 0, "nothing after the cap, n = {n}");
+        assert_eq!(
+            count_elements(&doc, "p"),
+            0,
+            "nothing after the cap, n = {n}"
+        );
         assert_eq!(doc.warnings.len(), 1);
         assert!(doc.warnings[0].contains(&format!("error code {XML_ERR_RESOURCE_LIMIT}")));
         assert!(doc.warnings[0]
@@ -720,7 +902,11 @@ fn html_nesting_cap_is_adjustable() {
     let d = nested_divs(300);
     let with = |s: ParseSettings| html_read_memory_with(d.as_bytes(), None, None, 0, &s).unwrap();
     let doc = with(ParseSettings::new());
-    assert_eq!(count_elements(&doc, "div"), 254, "0 keeps libxml2's default");
+    assert_eq!(
+        count_elements(&doc, "div"),
+        254,
+        "0 keeps libxml2's default"
+    );
     let doc = with(ParseSettings::new().with_max_depth(10));
     assert_eq!(count_elements(&doc, "div"), 8);
     assert!(doc.warnings[0].contains("Excessive depth in document: 10"));
@@ -740,7 +926,11 @@ fn html_nesting_cap_is_adjustable() {
         &ParseSettings::new().with_max_depth(-1),
     )
     .unwrap();
-    assert_eq!(xml_save_doc(&plain, 0), xml_save_doc(&uncapped, 0), "under the cap nothing changes");
+    assert_eq!(
+        xml_save_doc(&plain, 0),
+        xml_save_doc(&uncapped, 0),
+        "under the cap nothing changes"
+    );
 
     // A cap the implied elements themselves reach: text implies `body`,
     // which is refused, and the text goes nowhere.
@@ -755,12 +945,16 @@ fn html_nesting_cap_is_adjustable() {
     assert_eq!(count_elements(&doc, "html"), 1);
     assert_eq!(count_elements(&doc, "body"), 0);
     assert_eq!(count_elements(&doc, "div"), 0);
-    assert!(!String::from_utf8(xml_save_doc(&doc, 0)).unwrap().contains("hello"));
+    assert!(!String::from_utf8(xml_save_doc(&doc, 0))
+        .unwrap()
+        .contains("hello"));
     assert_eq!(doc.warnings.len(), 1);
 
     // The interrupt still works alongside a cap.
     let fired = AtomicBool::new(true);
-    let s = ParseSettings::new().with_max_depth(-1).with_interrupt(&fired);
+    let s = ParseSettings::new()
+        .with_max_depth(-1)
+        .with_interrupt(&fired);
     let err = html_read_memory_with(d.as_bytes(), None, None, 0, &s).unwrap_err();
     assert_eq!(err.code, XML_ERR_USER_STOP);
 }

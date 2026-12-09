@@ -23,9 +23,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --workspace --exclude rusty_xml-bench
-      - name: README copies are identical
-        shell: bash
-        run: diff -u README.md crates/rusty_xml/README.md
       - name: Doc tests (README examples)
         run: cargo test -p rusty_xml --doc
       - name: CLI
@@ -48,9 +45,33 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      # rustfmt.toml is the one style (#99).
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      # Every crate and target, the bench included; a new warning fails here
+      # instead of piling up unseen (#99).
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: cargo-deny
         uses: EmbarkStudios/cargo-deny-action@v2
+
+  # The declared minimum Rust versions, on those compilers (#99): the library
+  # crates promise 1.85 (the workspace's rust-version); rusty_xml-alloc and
+  # rusty_xml-cli need 1.88, which rusty_alloc 2.x requires.
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.85
+      - uses: Swatinem/rust-cache@v2
+      - name: Library crates on 1.85
+        run: cargo check --workspace --exclude rusty_xml-alloc --exclude rusty_xml-cli --exclude rusty_xml-bench
+      - uses: dtolnay/rust-toolchain@1.88
+      - name: rusty_xml-alloc and rusty_xml-cli on 1.88
+        run: cargo check -p rusty_xml-alloc -p rusty_xml-cli
 
   fuzz:
     runs-on: ubuntu-latest

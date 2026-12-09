@@ -22,10 +22,10 @@ use std::borrow::Cow;
 
 use rusty_xml_tree::{Interrupt, InterruptPoll, NodeId, NodeKind, ParseSettings, XmlDoc};
 
-use rusty_xml_core::attr_dup::{WideSeen, ATTR_SCAN_MAX};
-use rusty_xml_core::XmlError;
 use crate::html_entities::{decode_html, Nul};
 use crate::html_tags::{self as tags, Tag, BODY, HEAD, HTML, P, UNKNOWN};
+use rusty_xml_core::attr_dup::{WideSeen, ATTR_SCAN_MAX};
+use rusty_xml_core::XmlError;
 
 /// libxml2 `htmlParserOption` bits we honour.
 pub const HTML_PARSE_NOIMPLIED: i32 = 1 << 13;
@@ -176,7 +176,8 @@ fn html_read(
     // up front. Otherwise libxml2 decides as it parses: a `<meta>` charset, or
     // a guess at the first non-ASCII byte (`html_encoding`, #27).
     let undeclared = encoding.is_none()
-        && rusty_xml_core::xml_detect_char_encoding(buffer) == rusty_xml_core::XmlCharEncoding::None
+        && rusty_xml_core::xml_detect_char_encoding(buffer)
+            == rusty_xml_core::XmlCharEncoding::None
         && !buffer.starts_with(&[0x1f, 0x8b]);
     // Borrowed and validated once. Copying the input and re-validating it
     // lossily cost +6.5% / +21.9% parse Ir (fragments / pages).
@@ -195,7 +196,14 @@ fn html_read(
     } else {
         text
     };
-    html_parse_str(&text, options, has_nul, interrupt, html_depth_cap(settings, options), lt)
+    html_parse_str(
+        &text,
+        options,
+        has_nul,
+        interrupt,
+        html_depth_cap(settings, options),
+        lt,
+    )
 }
 
 fn interrupted() -> XmlError {
@@ -316,7 +324,10 @@ fn html_parse_str(
     // 17/8 rather than 2 (#62): at 2, 428 of 1,017 real pages just overflowed
     // the reserve and doubled the arena, copying it; at 2.125 274 do, and a
     // page that just overflowed peaks at 2.4 MiB of commit instead of 5.7.
-    let mut doc = XmlDoc::with_node_capacity(Some("1.0"), rusty_xml_core::arena::reserve(text.len(), lt, 17, 8).max(4));
+    let mut doc = XmlDoc::with_node_capacity(
+        Some("1.0"),
+        rusty_xml_core::arena::reserve(text.len(), lt, 17, 8).max(4),
+    );
     doc.encoding = Some("HTML".into());
     // Mark it as an HTML document so the serializer can tell: C emits the
     // doctype where XML would emit a declaration.
@@ -334,7 +345,11 @@ fn html_parse_str(
         attrs: Vec::new(),
         has_nul,
         interrupt: interrupt.map(InterruptPoll::new),
-        limit: if interrupt.is_some() { POLL_BYTES.min(text.len()) } else { text.len() },
+        limit: if interrupt.is_some() {
+            POLL_BYTES.min(text.len())
+        } else {
+            text.len()
+        },
         stopped: false,
         deep: None,
         max_depth,
@@ -399,7 +414,10 @@ impl DeepIndex {
     fn push(&mut self, i: usize, o: Open, doc: &XmlDoc) {
         let i = i as u32;
         if o.tag == UNKNOWN {
-            self.by_name.entry(doc.name(o.node).to_string()).or_default().push(i);
+            self.by_name
+                .entry(doc.name(o.node).to_string())
+                .or_default()
+                .push(i);
         } else {
             self.by_tag[o.tag as usize].push(i);
         }
@@ -680,7 +698,12 @@ impl<'a> Parser<'a> {
         self.limit = 0;
         let before = &self.b[..self.pos];
         let line = 1 + before.iter().filter(|&&c| c == b'\n').count();
-        let col = self.pos - before.iter().rposition(|&c| c == b'\n').map_or(0, |i| i + 1) + 1;
+        let col = self.pos
+            - before
+                .iter()
+                .rposition(|&c| c == b'\n')
+                .map_or(0, |i| i + 1)
+            + 1;
         let e = XmlError::new(
             rusty_xml_core::XML_ERR_RESOURCE_LIMIT,
             format!(
@@ -1066,7 +1089,7 @@ impl<'a> Parser<'a> {
     }
 
     #[inline(always)]
-    fn add_attribute(&mut self, el: NodeId, n: &Cow<'a, str>, v: &Option<Cow<'a, str>>) {
+    fn add_attribute(&mut self, el: NodeId, n: &str, v: &Option<Cow<'a, str>>) {
         match v {
             Some(v) => {
                 self.doc.add_attr(el, n, None, v);
@@ -1138,6 +1161,7 @@ impl<'a> Parser<'a> {
         // An index loop: `self.stack[at + 1..].iter().any(..)` measured +0.6%
         // parse Ir on pages, slice-iterator setup on every end tag.
         let pri = tags::end_priority(tag);
+        #[allow(clippy::needless_range_loop, reason = "measured cheaper, as above")]
         for i in at + 1..self.stack.len() {
             if tags::end_priority(self.stack[i].tag) > pri {
                 return;
@@ -1192,7 +1216,8 @@ impl<'a> Parser<'a> {
             }
         };
         let n = self.doc.alloc(NodeKind::Comment, String::new());
-        self.doc.node_mut(n).content = rusty_xml_tree::CompactString::from(decode_none(body, self.has_nul));
+        self.doc.node_mut(n).content =
+            rusty_xml_tree::CompactString::from(decode_none(body, self.has_nul));
         let parent = self.top().map_or(NodeId::DOCUMENT, |o| o.node);
         self.doc.xml_add_child(parent, n);
     }
@@ -1338,7 +1363,9 @@ mod tests {
     #[test]
     fn scan_counts_lt_across_blocks_and_the_remainder() {
         for len in [0, 1, 63, 64, 65, 127, 128, 200, 1000] {
-            let b: Vec<u8> = (0..len).map(|i| if i % 3 == 0 { b'<' } else { b'a' }).collect();
+            let b: Vec<u8> = (0..len)
+                .map(|i| if i % 3 == 0 { b'<' } else { b'a' })
+                .collect();
             let want = b.iter().filter(|&&c| c == b'<').count();
             assert_eq!(scan_cr_nul(&b), (false, false, want), "len {len}");
         }

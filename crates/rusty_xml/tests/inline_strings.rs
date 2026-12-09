@@ -5,8 +5,8 @@
 //! path that stores a string, and back out through every reader.
 
 use rusty_xml::{
-    default_parse_options, html_read_memory, xml_read_memory, xml_save_doc, CompactString,
-    NodeId, NodeKind, XmlDoc,
+    default_parse_options, html_read_memory, xml_read_memory, xml_save_doc, CompactString, NodeId,
+    NodeKind, XmlDoc,
 };
 
 /// Strings of `len` bytes made of ASCII plus one character of `width` bytes
@@ -45,16 +45,22 @@ fn every_length_and_split_round_trips_through_parse_tree_and_save() {
         for s in samples(len) {
             // Text, attribute value, comment and CDATA content.
             let esc = s.clone(); // no markup characters in the samples
-            let xml = format!(
-                "<r a=\"{esc}\"><t>{esc}</t><!--{esc}--><c><![CDATA[{esc}]]></c></r>"
-            );
+            let xml =
+                format!("<r a=\"{esc}\"><t>{esc}</t><!--{esc}--><c><![CDATA[{esc}]]></c></r>");
             let doc = xml_read_memory(xml.as_bytes(), None, None, opts)
                 .unwrap_or_else(|e| panic!("len {len} {s:?}: {e}"));
             let r = doc.xml_doc_get_root_element().unwrap();
-            assert_eq!(doc.xml_get_prop(r, "a").as_deref(), Some(s.as_str()), "attr {len}");
+            assert_eq!(
+                doc.xml_get_prop(r, "a").as_deref(),
+                Some(s.as_str()),
+                "attr {len}"
+            );
             if len > 0 {
                 let texts = find(&doc, NodeKind::Text);
-                assert!(texts.iter().any(|&t| doc.content(t) == s), "text {len} {s:?}");
+                assert!(
+                    texts.iter().any(|&t| doc.content(t) == s),
+                    "text {len} {s:?}"
+                );
                 let comments = find(&doc, NodeKind::Comment);
                 assert_eq!(doc.content(comments[0]), s, "comment {len}");
                 let cdata = find(&doc, NodeKind::CData);
@@ -100,7 +106,11 @@ fn mutation_apis_store_every_length_exactly() {
             // Overwriting crosses the boundary in both directions.
             for other in ["", "short", "x".repeat(25).as_str(), s.as_str()] {
                 doc.xml_set_prop(r, "a", other);
-                assert_eq!(doc.xml_get_prop(r, "a").as_deref(), Some(other), "len {len}");
+                assert_eq!(
+                    doc.xml_get_prop(r, "a").as_deref(),
+                    Some(other),
+                    "len {len}"
+                );
             }
             let t = doc.alloc(NodeKind::Text, "#text");
             doc.xml_add_child(r, t);
@@ -119,6 +129,9 @@ fn mutation_apis_store_every_length_exactly() {
 /// `CompactString` is the same size as `String`, so `Node` keeps its layout.
 #[test]
 fn node_layout_is_unchanged() {
-    assert_eq!(std::mem::size_of::<CompactString>(), std::mem::size_of::<String>());
+    assert_eq!(
+        std::mem::size_of::<CompactString>(),
+        std::mem::size_of::<String>()
+    );
     assert_eq!(std::mem::size_of::<rusty_xml::Node>(), 88);
 }

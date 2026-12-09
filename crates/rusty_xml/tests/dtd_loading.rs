@@ -40,7 +40,10 @@ const TITLE: &str = "<title>x</title>";
 fn include_sections_keep_their_declarations() {
     let cases: [(&str, Verdict); 9] = [
         ("<![ INCLUDE [ <!ELEMENT title (#PCDATA)> ]]>", Valid),
-        ("<![IGNORE[ <!ELEMENT title (#PCDATA)> ]]> <!ELEMENT title EMPTY>", Invalid),
+        (
+            "<![IGNORE[ <!ELEMENT title (#PCDATA)> ]]> <!ELEMENT title EMPTY>",
+            Invalid,
+        ),
         (
             "<![IGNORE[ <![INCLUDE[ <!ELEMENT title EMPTY> ]]> ]]> <!ELEMENT title (#PCDATA)>",
             Valid,
@@ -51,7 +54,10 @@ fn include_sections_keep_their_declarations() {
         ),
         // The keyword through a parameter entity, and through one that names
         // another.
-        (r#"<!ENTITY % draft "INCLUDE"> <![%draft;[ <!ELEMENT title (#PCDATA)> ]]>"#, Valid),
+        (
+            r#"<!ENTITY % draft "INCLUDE"> <![%draft;[ <!ELEMENT title (#PCDATA)> ]]>"#,
+            Valid,
+        ),
         (
             r#"<!ENTITY % a "INCLUDE"><!ENTITY % b "%a;"> <![ %b; [ <!ELEMENT title (#PCDATA)> ]]>"#,
             Valid,
@@ -67,7 +73,10 @@ fn include_sections_keep_their_declarations() {
             Valid,
         ),
         // Markers inside a comment or a literal are text.
-        (r#"<!-- <![IGNORE[ --> <!ELEMENT title (#PCDATA)> <!ENTITY e "]]>">"#, Valid),
+        (
+            r#"<!-- <![IGNORE[ --> <!ELEMENT title (#PCDATA)> <!ENTITY e "]]>">"#,
+            Valid,
+        ),
     ];
     for (dtd, want) in cases {
         assert_eq!(verdict(dtd, TITLE), want, "{dtd}");
@@ -86,11 +95,26 @@ fn ignored_text_is_not_substituted() {
 #[test]
 fn malformed_sections_are_libxml2_errors() {
     let cases: [(&str, i32); 5] = [
-        ("<![IGNORE[ <!ELEMENT title (#PCDATA)>", XML_ERR_CONDSEC_NOT_FINISHED),
-        ("<![INCLUDE[ <!ELEMENT title (#PCDATA)>", XML_ERR_EXT_SUBSET_NOT_FINISHED),
-        ("<![FOO[ <!ELEMENT title (#PCDATA)> ]]>", XML_ERR_CONDSEC_INVALID_KEYWORD),
-        ("<![INCLUDE <!ELEMENT title (#PCDATA)> ]]>", XML_ERR_CONDSEC_INVALID),
-        ("<!ELEMENT title (#PCDATA)> ]]>", XML_ERR_EXT_SUBSET_NOT_FINISHED),
+        (
+            "<![IGNORE[ <!ELEMENT title (#PCDATA)>",
+            XML_ERR_CONDSEC_NOT_FINISHED,
+        ),
+        (
+            "<![INCLUDE[ <!ELEMENT title (#PCDATA)>",
+            XML_ERR_EXT_SUBSET_NOT_FINISHED,
+        ),
+        (
+            "<![FOO[ <!ELEMENT title (#PCDATA)> ]]>",
+            XML_ERR_CONDSEC_INVALID_KEYWORD,
+        ),
+        (
+            "<![INCLUDE <!ELEMENT title (#PCDATA)> ]]>",
+            XML_ERR_CONDSEC_INVALID,
+        ),
+        (
+            "<!ELEMENT title (#PCDATA)> ]]>",
+            XML_ERR_EXT_SUBSET_NOT_FINISHED,
+        ),
     ];
     for (dtd, code) in cases {
         assert_eq!(verdict(dtd, TITLE), DtdError(code), "{dtd}");
@@ -127,7 +151,10 @@ fn parameter_entity_values_are_expanded_and_charged_once() {
     };
     assert_eq!(verdict(&dtd(200, 400), "<r>x</r>"), Valid);
     // A real blow-up is still refused, as xmllint refuses it.
-    assert_eq!(verdict(&dtd(2_000, 2_000), "<r>x</r>"), DtdError(XML_ERR_RESOURCE_LIMIT));
+    assert_eq!(
+        verdict(&dtd(2_000, 2_000), "<r>x</r>"),
+        DtdError(XML_ERR_RESOURCE_LIMIT)
+    );
     // So is a doubling chain.
     let mut chain = format!(r#"<!ENTITY % e0 "{}">"#, "x".repeat(5_000));
     for i in 1..12 {

@@ -58,7 +58,11 @@ impl LengthHint {
     const SAMPLE: usize = 64 << 10;
 
     pub fn new(len: usize, buffered: &[u8]) -> Self {
-        let mut h = LengthHint { len, seen: 0, markup: 0 };
+        let mut h = LengthHint {
+            len,
+            seen: 0,
+            markup: 0,
+        };
         h.see(buffered);
         h
     }
@@ -119,18 +123,33 @@ mod tests {
     fn a_length_hint_projects_the_markup_seen() {
         let doc = b"<a x='1'><b/>text<b/></a>".repeat(100);
         let whole = LengthHint::new(doc.len(), &doc);
-        assert!(!whole.ready(false) && whole.ready(true), "2.5 KB is below the sample");
-        assert_eq!(whole.nodes(), xml_reserve(&doc), "all of it seen: the one-shot rule");
+        assert!(
+            !whole.ready(false) && whole.ready(true),
+            "2.5 KB is below the sample"
+        );
+        assert_eq!(
+            whole.nodes(),
+            xml_reserve(&doc),
+            "all of it seen: the one-shot rule"
+        );
 
         let mut half = LengthHint::new(2 * doc.len(), b"");
         half.see(&doc);
         assert_eq!(half.nodes(), 2 * xml_reserve(&doc));
 
         let short = LengthHint::new(10, &doc);
-        assert_eq!(short.nodes(), xml_reserve(&doc), "a length below what arrived");
+        assert_eq!(
+            short.nodes(),
+            xml_reserve(&doc),
+            "a length below what arrived"
+        );
 
         let dense = LengthHint::new(usize::MAX, &[b'<'; 64]);
-        assert_eq!(dense.nodes(), usize::MAX / 2, "no overflow, one node per 2 bytes");
+        assert_eq!(
+            dense.nodes(),
+            usize::MAX / 2,
+            "no overflow, one node per 2 bytes"
+        );
         assert!(LengthHint::new(usize::MAX, &doc).nodes() < usize::MAX / 2);
         assert_eq!(LengthHint::new(1 << 20, b"").nodes(), 0, "nothing seen");
     }

@@ -132,7 +132,10 @@ fn parse(spec: &str) -> Result<Tree, String> {
         }
         let start = i;
         while let Some(&c) = b.get(i) {
-            if matches!(c, b' ' | b'\t' | b'\r' | b'\n' | b'(' | b')' | b'|' | b',' | b'?' | b'*' | b'+') {
+            if matches!(
+                c,
+                b' ' | b'\t' | b'\r' | b'\n' | b'(' | b')' | b'|' | b',' | b'?' | b'*' | b'+'
+            ) {
                 break;
             }
             i += 1;
@@ -224,7 +227,9 @@ fn parse(spec: &str) -> Result<Tree, String> {
                             cur = ret;
                             while cur != NONE && nodes[cur as usize].kind == Kind::Or {
                                 for c in [nodes[cur as usize].c1, nodes[cur as usize].c2] {
-                                    if c != NONE && matches!(nodes[c as usize].occ, Occ::Opt | Occ::Mult) {
+                                    if c != NONE
+                                        && matches!(nodes[c as usize].occ, Occ::Opt | Occ::Mult)
+                                    {
                                         nodes[c as usize].occ = Occ::Once;
                                     }
                                 }
@@ -245,7 +250,9 @@ fn parse(spec: &str) -> Result<Tree, String> {
                             let mut found = false;
                             while cur != NONE && nodes[cur as usize].kind == Kind::Or {
                                 for c in [nodes[cur as usize].c1, nodes[cur as usize].c2] {
-                                    if c != NONE && matches!(nodes[c as usize].occ, Occ::Opt | Occ::Mult) {
+                                    if c != NONE
+                                        && matches!(nodes[c as usize].occ, Occ::Opt | Occ::Mult)
+                                    {
                                         nodes[c as usize].occ = Occ::Once;
                                         found = true;
                                     }
@@ -455,7 +462,11 @@ mod det {
             let n = self.len(from as usize);
             self.spend(n)?;
             let s = self.st(from as usize);
-            if s.trans.iter().rev().any(|t| t.atom == atom && t.to == to as i32) {
+            if s.trans
+                .iter()
+                .rev()
+                .any(|t| t.atom == atom && t.to == to as i32)
+            {
                 return Ok(());
             }
             s.trans.push(Tr {
@@ -468,7 +479,12 @@ mod det {
         }
 
         /// `xmlAutomataNewTransition`, which makes a fresh atom every call.
-        fn transition(&mut self, from: u32, to: Option<u32>, name: u32) -> Result<u32, OutOfBudget> {
+        fn transition(
+            &mut self,
+            from: u32,
+            to: Option<u32>,
+            name: u32,
+        ) -> Result<u32, OutOfBudget> {
             let atom = self.atoms;
             self.atoms += 1;
             let to = match to {
@@ -561,7 +577,13 @@ mod det {
             Ok(())
         }
 
-        fn close(&mut self, occ: Occ, old: u32, oldend: u32, state: u32) -> Result<(), OutOfBudget> {
+        fn close(
+            &mut self,
+            occ: Occ,
+            old: u32,
+            oldend: u32,
+            state: u32,
+        ) -> Result<(), OutOfBudget> {
             match occ {
                 Occ::Once => {}
                 Occ::Opt => {
@@ -582,7 +604,9 @@ mod det {
         /// count includes slots already eliminated, exactly as in C.
         fn eliminate_simple(&mut self) -> Result<(), OutOfBudget> {
             for sn in 0..self.states.len() {
-                let Some(s) = self.states[sn].as_ref() else { continue };
+                let Some(s) = self.states[sn].as_ref() else {
+                    continue;
+                };
                 if s.trans.len() != 1 || matches!(s.ty, Ty::Unreach | Ty::Final) {
                     continue;
                 }
@@ -645,7 +669,9 @@ mod det {
         }
 
         fn enter(&mut self, from: usize, to: usize) -> bool {
-            let Some(s) = self.states[to].as_mut() else { return false };
+            let Some(s) = self.states[to].as_mut() else {
+                return false;
+            };
             if s.mark == MARK_START || s.mark == MARK_VISITED {
                 return false;
             }
@@ -660,7 +686,9 @@ mod det {
         fn finish_reduce(&mut self, to: usize) {
             let mut stack = vec![to];
             while let Some(x) = stack.pop() {
-                let Some(s) = self.states[x].as_mut() else { continue };
+                let Some(s) = self.states[x].as_mut() else {
+                    continue;
+                };
                 if s.mark == MARK_START || s.mark == MARK_NORMAL {
                     continue;
                 }
@@ -683,7 +711,9 @@ mod det {
             }
             let mut has_epsilon = false;
             for sn in (0..self.states.len()).rev() {
-                let Some(s) = self.states[sn].as_mut() else { continue };
+                let Some(s) = self.states[sn].as_mut() else {
+                    continue;
+                };
                 if s.trans.is_empty() && s.ty != Ty::Final {
                     s.ty = Ty::Sink;
                 }
@@ -719,7 +749,9 @@ mod det {
             let mut stack = vec![0usize];
             reached[0] = true;
             while let Some(x) = stack.pop() {
-                let Some(s) = self.states[x].as_ref() else { continue };
+                let Some(s) = self.states[x].as_ref() else {
+                    continue;
+                };
                 for t in &s.trans {
                     if t.to >= 0 && t.atom != EPS {
                         let to = t.to as usize;
@@ -753,10 +785,9 @@ mod det {
                     if t1.atom == EPS || t1.to < 0 {
                         continue;
                     }
-                    for b in 0..a {
-                        let t2 = s.trans[b];
+                    for t2 in s.trans.iter_mut().take(a) {
                         if t2.to >= 0 && t2.atom != EPS && t1.to == t2.to && t1.name == t2.name {
-                            s.trans[b].to = -1;
+                            t2.to = -1;
                         }
                     }
                 }
@@ -768,8 +799,7 @@ mod det {
                     if t1.atom == EPS || t1.to < 0 {
                         continue;
                     }
-                    for b in 0..a {
-                        let t2 = s.trans[b];
+                    for t2 in s.trans.iter().take(a) {
                         if t2.to >= 0 && t2.atom != EPS && t1.name == t2.name {
                             return Ok(false);
                         }
@@ -863,21 +893,24 @@ impl ContentModel {
         // ambiguous; a position holding several sets is checked on their
         // union below.
         let mut ambiguous = false;
-        let mut add = |follow: &mut Vec<Vec<FollowSet>>, from: &[u32], to: &[u32]| -> Result<(), String> {
-            if from.is_empty() || to.is_empty() {
-                return Ok(());
-            }
-            entries = entries.saturating_add(from.len()).saturating_add(to.len());
-            if entries > MAX_FOLLOW_ENTRIES {
-                return Err(format!("content model {spec} is too large to validate against"));
-            }
-            ambiguous |= key_into(&mut scratch, to);
-            let set: FollowSet = Arc::from(scratch.as_slice());
-            for &p in from {
-                follow[p as usize].push(Arc::clone(&set));
-            }
-            Ok(())
-        };
+        let mut add =
+            |follow: &mut Vec<Vec<FollowSet>>, from: &[u32], to: &[u32]| -> Result<(), String> {
+                if from.is_empty() || to.is_empty() {
+                    return Ok(());
+                }
+                entries = entries.saturating_add(from.len()).saturating_add(to.len());
+                if entries > MAX_FOLLOW_ENTRIES {
+                    return Err(format!(
+                        "content model {spec} is too large to validate against"
+                    ));
+                }
+                ambiguous |= key_into(&mut scratch, to);
+                let set: FollowSet = Arc::from(scratch.as_slice());
+                for &p in from {
+                    follow[p as usize].push(Arc::clone(&set));
+                }
+                Ok(())
+            };
         struct Info {
             nullable: bool,
             first: Vec<u32>,
@@ -914,8 +947,16 @@ impl ContentModel {
                     let a = info[node.c1 as usize].take().expect("child computed");
                     let b = info[node.c2 as usize].take().expect("child computed");
                     add(&mut follow, &a.last, &b.first)?;
-                    let first = if a.nullable { join(a.first, b.first) } else { a.first };
-                    let last = if b.nullable { join(b.last, a.last) } else { b.last };
+                    let first = if a.nullable {
+                        join(a.first, b.first)
+                    } else {
+                        a.first
+                    };
+                    let last = if b.nullable {
+                        join(b.last, a.last)
+                    } else {
+                        b.last
+                    };
                     Info {
                         nullable: a.nullable && b.nullable,
                         first,
@@ -1051,7 +1092,10 @@ mod tests {
     }
 
     fn nd(spec: &str) -> Option<String> {
-        ContentModel::compile(spec).unwrap().nondeterministic().map(str::to_string)
+        ContentModel::compile(spec)
+            .unwrap()
+            .nondeterministic()
+            .map(str::to_string)
     }
 
     fn m(spec: &str, kids: &str) -> bool {
@@ -1078,15 +1122,33 @@ mod tests {
     fn determinism_matches_libxml2() {
         // xmllint 2.15.3 --valid verdicts on each model.
         for s in [
-            "(a|(a,a))*", "(a|a)", "((a,b)|(a,c))", "(a?,a)", "(a?,a?)", "(a*,a)",
-            "((a|b)*,a)", "((a,b)*,a)", "(a,(b|c)*,b)", "((a?),a?)*", "(a|b|a)",
-            "((a?,b?)+,a)", "((a,b)?,a)",
+            "(a|(a,a))*",
+            "(a|a)",
+            "((a,b)|(a,c))",
+            "(a?,a)",
+            "(a?,a?)",
+            "(a*,a)",
+            "((a|b)*,a)",
+            "((a,b)*,a)",
+            "(a,(b|c)*,b)",
+            "((a?),a?)*",
+            "(a|b|a)",
+            "((a?,b?)+,a)",
+            "((a,b)?,a)",
         ] {
             assert!(nd(s).is_some(), "{s} should not be deterministic");
         }
         for s in [
-            "(a*)*", "((a,b)|(c,d))", "(a,a?)", "(a+)+", "((a,b?)*)", "(a,b)?",
-            "((a|b),(a|b)?)", "(((a)))", "(a,(a|b))", "((a?,b?)*)",
+            "(a*)*",
+            "((a,b)|(c,d))",
+            "(a,a?)",
+            "(a+)+",
+            "((a,b?)*)",
+            "(a,b)?",
+            "((a|b),(a|b)?)",
+            "(((a)))",
+            "(a,(a|b))",
+            "((a?,b?)*)",
         ] {
             assert!(nd(s).is_none(), "{s} should be deterministic");
         }
@@ -1116,7 +1178,13 @@ mod tests {
 
     #[test]
     fn wide_and_deep_models_do_not_recurse() {
-        let wide = format!("({})", (0..20_000).map(|i| format!("e{i}")).collect::<Vec<_>>().join(" , "));
+        let wide = format!(
+            "({})",
+            (0..20_000)
+                .map(|i| format!("e{i}"))
+                .collect::<Vec<_>>()
+                .join(" , ")
+        );
         let cm = ContentModel::compile(&wide).unwrap();
         assert_eq!(cm.positions(), 20_000);
         assert!(cm.nondeterministic().is_none());
@@ -1127,15 +1195,27 @@ mod tests {
         let too_deep = format!("{}a{}", "(".repeat(300), ")".repeat(300));
         assert!(ContentModel::compile(&too_deep).is_err());
         // A long printed form is cut the way libxml2 cuts it.
-        let long = format!("({})", (0..2000).map(|i| format!("e{i}?")).collect::<Vec<_>>().join(" , "));
+        let long = format!(
+            "({})",
+            (0..2000)
+                .map(|i| format!("e{i}?"))
+                .collect::<Vec<_>>()
+                .join(" , ")
+        );
         let p = printed(&long);
         // xmllint 2.15.3 ends this model's message with "e631? , e632? ...)".
-        assert!(p.len() < PRINT_SIZE && p.ends_with("e631? , e632? ...)"), "{}", &p[p.len() - 20..]);
+        assert!(
+            p.len() < PRINT_SIZE && p.ends_with("e631? , e632? ...)"),
+            "{}",
+            &p[p.len() - 20..]
+        );
     }
 
     #[test]
     fn malformed_models_are_errors_not_panics() {
-        for s in ["", "a", "(", "()", "(a,)", "(a|b,c)", "(a))", "(a b)", "(,a)", "(a)x"] {
+        for s in [
+            "", "a", "(", "()", "(a,)", "(a|b,c)", "(a))", "(a b)", "(,a)", "(a)x",
+        ] {
             assert!(ContentModel::compile(s).is_err(), "{s:?}");
         }
     }

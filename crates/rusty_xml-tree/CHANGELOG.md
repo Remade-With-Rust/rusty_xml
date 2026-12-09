@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.3](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-tree-v0.11.2...rusty_xml-tree-v0.11.3) - 2026-12-09
+
+### Other
+
+- No changes; released with the workspace version.
+
 ## [0.11.2](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-tree-v0.11.1...rusty_xml-tree-v0.11.2) - 2026-12-09
 
 ### Other

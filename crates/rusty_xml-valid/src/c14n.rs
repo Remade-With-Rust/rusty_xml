@@ -4,10 +4,24 @@ use crate::interrupt::{NoPoll, Poll};
 use crate::ValidError;
 use rusty_xml_tree::{InterruptPoll, NodeId, NodeKind, ParseSettings, XmlDoc};
 use std::cmp::Ordering;
-use std::rc::Rc;
+use std::collections::HashMap;
 
-/// A namespace scope: (prefix, URI) pairs, `""` for the default namespace.
-type Scope = Rc<Vec<(String, String)>>;
+/// The namespace bindings at the point being written, by prefix (`""` for
+/// the default namespace).
+type Bindings<'d> = HashMap<&'d str, Binding<'d>>;
+
+/// One prefix's URIs, innermost last. An element pushes what it declares and
+/// what it writes, and its end tag pops them, so nothing is copied per
+/// element. Each declaring element used to clone the whole scope, and every
+/// element searched all of it: 1,000 namespaces over 1,000 children took 1.4 s
+/// (#112).
+#[derive(Default)]
+struct Binding<'d> {
+    /// Declared by the open elements.
+    scope: Vec<&'d str>,
+    /// Written on the open elements' start tags.
+    written: Vec<&'d str>,
+}
 
 /// libxml2 `xmlC14NMode`.
 pub const XML_C14N_1_0: i32 = 0;
@@ -55,8 +69,6 @@ fn c14n<P: Poll>(
         NodeId::DOCUMENT,
         exclusive,
         with_comments,
-        &[],
-        &[],
         &mut out,
         poll,
     )?;
@@ -80,30 +92,23 @@ pub fn xml_exc_c14n_1_0(doc: &XmlDoc) -> Result<Vec<u8>, String> {
 /// being canonicalized, inside a parser limit of 5000. It was bounded at 400
 /// as a stopgap; the bound is gone now because the traversal is.
 ///
-/// The inherited set is shared by `Rc` rather than cloned per child, which is
-/// what made the recursive form expensive in the first place.
-///
-/// So is the parent's namespace scope. Each element used to rebuild its scope
-/// by walking every ancestor, which cost depth² on a deep document: a
-/// 100,000-deep one took minutes.
-enum Step {
-    /// Emit this element's start tag, then its children and end tag. Carries
-    /// the namespaces already rendered and the parent's namespace scope.
-    Open(NodeId, Scope, Scope),
+/// The namespace bindings live beside the stack ([`Bindings`]), so a step
+/// carries none: an element's `Close` undoes what its `Open` pushed.
+enum Step<'d> {
+    /// Emit this element's start tag, then its children and end tag.
+    Open(NodeId),
     /// A leaf: text, CDATA, a PI or a comment.
     Inline(NodeId),
-    /// Emit the end tag of an element whose children are done.
-    Close(String),
+    /// Emit the end tag of an element whose children are done, and drop its
+    /// declarations and the prefixes its start tag wrote.
+    Close(NodeId, String, Vec<&'d str>),
 }
 
-#[allow(clippy::too_many_arguments)]
 fn emit_node<P: Poll>(
     doc: &XmlDoc,
     id: NodeId,
     exclusive: bool,
     with_comments: bool,
-    vis_prefixes: &[&str],
-    rendered: &[(String, String)],
     out: &mut String,
     poll: &mut P,
 ) -> Result<(), ValidError> {
@@ -122,16 +127,7 @@ fn emit_node<P: Poll>(
                 match doc.kind(*kid) {
                     NodeKind::Element => {
                         before_element = false;
-                        emit_node(
-                            doc,
-                            *kid,
-                            exclusive,
-                            with_comments,
-                            vis_prefixes,
-                            rendered,
-                            out,
-                            poll,
-                        )?;
+                        emit_node(doc, *kid, exclusive, with_comments, out, poll)?;
                         after_element = true;
                     }
                     NodeKind::Pi => {
@@ -158,16 +154,7 @@ fn emit_node<P: Poll>(
                 }
             }
         }
-        NodeKind::Element => emit_element(
-            doc,
-            id,
-            exclusive,
-            with_comments,
-            vis_prefixes,
-            rendered,
-            out,
-            poll,
-        )?,
+        NodeKind::Element => emit_element(doc, id, exclusive, with_comments, out, poll)?,
         NodeKind::Text => out.push_str(&escape_text(doc.content(id))),
         NodeKind::CData => out.push_str(&escape_text(doc.content(id))),
         NodeKind::Pi => emit_pi(doc, id, out),
@@ -194,31 +181,35 @@ fn emit_comment(doc: &XmlDoc, id: NodeId, out: &mut String) {
     out.push_str("-->");
 }
 
-#[allow(clippy::too_many_arguments)]
 fn emit_element<P: Poll>(
     doc: &XmlDoc,
     id: NodeId,
     exclusive: bool,
     with_comments: bool,
-    vis_prefixes: &[&str],
-    rendered: &[(String, String)],
     out: &mut String,
     poll: &mut P,
 ) -> Result<(), ValidError> {
-    let outer: Scope = match doc.parent(id) {
-        Some(p) if p != NodeId::DOCUMENT => Rc::new(in_scope_ns(doc, p)),
-        _ => Rc::new(Vec::new()),
-    };
-    // Its own stack, not `XmlDoc::walk`: each element carries the namespace
-    // scope its children render against, which enter and leave cannot pass.
-    let mut stack: Vec<Step> = vec![Step::Open(id, Rc::new(rendered.to_vec()), outer)];
+    let mut ns: Bindings<'_> = HashMap::new();
+    // Its own stack, not `XmlDoc::walk`: an end tag needs what its start tag
+    // wrote, which enter and leave cannot pass.
+    let mut stack: Vec<Step<'_>> = vec![Step::Open(id)];
     while let Some(step) = stack.pop() {
         poll.tick()?;
-        let (id, rendered, outer) = match step {
-            Step::Close(qn) => {
+        let id = match step {
+            Step::Close(id, qn, written) => {
                 out.push_str("</");
                 out.push_str(&qn);
                 out.push('>');
+                for (pre, _) in doc.ns_defs(id) {
+                    if let Some(b) = ns.get_mut(pre.as_deref().unwrap_or("")) {
+                        b.scope.pop();
+                    }
+                }
+                for pre in written {
+                    if let Some(b) = ns.get_mut(pre) {
+                        b.written.pop();
+                    }
+                }
                 continue;
             }
             // Text, CDATA, PIs and comments have no children, so they never
@@ -232,32 +223,47 @@ fn emit_element<P: Poll>(
                 }
                 continue;
             }
-            Step::Open(id, rendered, outer) => (id, rendered, outer),
+            Step::Open(id) => id,
         };
 
-        // This element's scope: the parent's, with its own declarations on
-        // top (a later duplicate wins, as the ancestor walk had it).
-        let scope: Scope = if doc.ns_defs(id).is_empty() {
-            outer
-        } else {
-            let mut v: Vec<(String, String)> = outer.as_ref().clone();
-            for (pre, href) in doc.ns_defs(id) {
-                let key = pre.clone().unwrap_or_default();
-                match v.iter_mut().find(|(k, _)| *k == key) {
-                    Some(e) => e.1 = href.clone(),
-                    None => v.push((key, href.clone())),
-                }
-            }
-            Rc::new(v)
-        };
+        // A later duplicate wins: it is pushed last.
+        let defs = doc.ns_defs(id);
+        for (pre, href) in defs {
+            ns.entry(pre.as_deref().unwrap_or(""))
+                .or_default()
+                .scope
+                .push(href);
+        }
 
         let qn = qname(doc.prefix(id), doc.name(id));
         out.push('<');
         out.push_str(&qn);
 
-        let mut ns_attrs = namespaces_to_emit(doc, id, exclusive, vis_prefixes, &rendered, &scope);
-        ns_attrs.sort_by(|a, b| a.0.cmp(&b.0));
-        for (pre, href) in &ns_attrs {
+        // The only prefixes that can need writing here. Inclusive: the ones
+        // declared here, since an ancestor wrote its own. Exclusive: the ones
+        // this element or its attributes use.
+        let mut pres: Vec<&str> = if exclusive {
+            std::iter::once(doc.prefix(id).unwrap_or(""))
+                .chain(doc.attrs(id).filter_map(|a| doc.prefix(a)))
+                .collect()
+        } else {
+            defs.iter()
+                .map(|(p, _)| p.as_deref().unwrap_or(""))
+                .collect()
+        };
+        pres.sort_unstable();
+        pres.dedup();
+        pres.retain(|&pre| {
+            let Some(b) = ns.get_mut(pre) else {
+                return false;
+            };
+            let Some(&href) = b.scope.last() else {
+                return false;
+            };
+            if !must_write(pre, href, b.written.last().copied()) {
+                return false;
+            }
+            b.written.push(href);
             out.push(' ');
             if pre.is_empty() {
                 out.push_str("xmlns");
@@ -268,55 +274,49 @@ fn emit_element<P: Poll>(
             out.push_str("=\"");
             out.push_str(&escape_attr(href));
             out.push('"');
-        }
+            true
+        });
 
-        // Every child of this element shares one inherited set, so it is
-        // built once and shared by pointer rather than cloned per child.
-        let child_rendered = if ns_attrs.is_empty() {
-            Rc::clone(&rendered)
-        } else {
-            let mut v: Vec<(String, String)> = rendered.as_ref().clone();
-            for (pre, href) in &ns_attrs {
-                v.retain(|(p, _)| p != pre);
-                v.push((pre.clone(), href.clone()));
-            }
-            Rc::new(v)
-        };
-
-        let mut attrs: Vec<(String, String, String)> = Vec::new();
-        let mut a = doc.first_attr(id);
-        while let Some(x) = a {
-            let ns = doc.ns_uri(x).unwrap_or("").to_string();
-            attrs.push((ns, doc.qname(x), doc.content(x).to_string()));
-            a = doc.next_sibling(x);
-        }
-        attrs.sort_by(|a, b| cmp_attr(&a.0, &a.1, &b.0, &b.1));
+        let mut attrs: Vec<(&str, String, &str)> = doc
+            .attrs(id)
+            .map(|x| (doc.ns_uri(x).unwrap_or(""), doc.qname(x), doc.content(x)))
+            .collect();
+        attrs.sort_by(|a, b| cmp_attr(a.0, &a.1, b.0, &b.1));
         for (_ns, name, val) in attrs {
             out.push(' ');
             out.push_str(&name);
             out.push_str("=\"");
-            out.push_str(&escape_attr(&val));
+            out.push_str(&escape_attr(val));
             out.push('"');
         }
         out.push('>');
 
-        // Pushed in reverse so they pop in document order.
-        stack.push(Step::Close(qn));
-        let mut kids: Vec<NodeId> = Vec::new();
-        let mut c = doc.first_child(id);
-        while let Some(x) = c {
-            kids.push(x);
-            c = doc.next_sibling(x);
-        }
-        for x in kids.into_iter().rev() {
-            if doc.kind(x) == NodeKind::Element {
-                stack.push(Step::Open(x, Rc::clone(&child_rendered), Rc::clone(&scope)));
+        // The children go on in reverse, so they pop in document order.
+        stack.push(Step::Close(id, qn, pres));
+        let kids = stack.len();
+        for x in doc.children(id) {
+            stack.push(if doc.kind(x) == NodeKind::Element {
+                Step::Open(x)
             } else {
-                stack.push(Step::Inline(x));
-            }
+                Step::Inline(x)
+            });
         }
+        stack[kids..].reverse();
     }
     Ok(())
+}
+
+/// Does binding `pre` to `href` have to be written on this start tag, given
+/// what the innermost ancestor to write `pre` wrote? Not when it wrote the
+/// same, and an empty default namespace only to undo one written above.
+fn must_write(pre: &str, href: &str, written: Option<&str>) -> bool {
+    if pre == "xml" && href == XML_NS {
+        return false;
+    }
+    if pre.is_empty() && href.is_empty() {
+        return written.is_some_and(|h| !h.is_empty());
+    }
+    written != Some(href)
 }
 
 fn qname(prefix: Option<&str>, local: &str) -> String {
@@ -324,82 +324,6 @@ fn qname(prefix: Option<&str>, local: &str) -> String {
         Some(p) if !p.is_empty() => format!("{p}:{local}"),
         _ => local.to_string(),
     }
-}
-
-fn in_scope_ns(doc: &XmlDoc, id: NodeId) -> Vec<(String, String)> {
-    let mut map: Vec<(String, String)> = Vec::new();
-    let mut cur = Some(id);
-    while let Some(n) = cur {
-        for (pre, href) in doc.ns_defs(n).iter().rev() {
-            let key = pre.clone().unwrap_or_default();
-            if !map.iter().any(|(k, _)| k == &key) {
-                map.push((key, href.clone()));
-            }
-        }
-        cur = doc.parent(n);
-        if cur == Some(NodeId::DOCUMENT) {
-            break;
-        }
-    }
-    map
-}
-
-fn namespaces_to_emit(
-    doc: &XmlDoc,
-    id: NodeId,
-    exclusive: bool,
-    vis_prefixes: &[&str],
-    rendered: &[(String, String)],
-    scope: &[(String, String)],
-) -> Vec<(String, String)> {
-    let mut map: Vec<(String, String)> = Vec::new();
-    map.extend(
-        scope
-            .iter()
-            .filter(|(pre, href)| {
-                if pre == "xml" && href == XML_NS {
-                    return false;
-                }
-                if exclusive {
-                    if !visibly_used(doc, id, pre, vis_prefixes) {
-                        return false;
-                    }
-                    if pre.is_empty() && href.is_empty() {
-                        return rendered.iter().any(|(p, h)| p.is_empty() && !h.is_empty());
-                    }
-                    return !rendered.iter().any(|(p, h)| p == pre && h == href);
-                }
-                if rendered.iter().any(|(p, h)| p == pre && h == href) {
-                    return false;
-                }
-                if pre.is_empty() && href.is_empty() {
-                    return rendered.iter().any(|(p, h)| p.is_empty() && !h.is_empty());
-                }
-                true
-            })
-            .cloned(),
-    );
-    map
-}
-
-fn visibly_used(doc: &XmlDoc, id: NodeId, pre: &str, extra: &[&str]) -> bool {
-    if extra.contains(&pre) {
-        return true;
-    }
-    if pre.is_empty() {
-        return doc.prefix(id).is_none();
-    }
-    if doc.prefix(id) == Some(pre) {
-        return true;
-    }
-    let mut a = doc.first_attr(id);
-    while let Some(x) = a {
-        if doc.prefix(x) == Some(pre) {
-            return true;
-        }
-        a = doc.next_sibling(x);
-    }
-    false
 }
 
 fn cmp_attr(ans: &str, an: &str, bns: &str, bn: &str) -> Ordering {

@@ -31,6 +31,9 @@ const MAX_DEPTH: u32 = 5_000;
 /// than unlimited so a hostile document cannot make the arena grow without end.
 const MAX_DEPTH_HUGE: u32 = 1_000_000;
 
+/// Attributes of one tag between two polls of the interrupt (#109).
+const ATTR_POLL: usize = 256;
+
 const MAX_NAME: usize = 50_000;
 const MAX_TEXT: usize = 10_000_000;
 
@@ -287,9 +290,10 @@ pub fn xml_read_memory(
 
 /// [`xml_read_memory`] with [`ParseSettings`]: the entity amplification
 /// factor (`xmlCtxtSetMaxAmplification`), the nesting cap and an optional
-/// interrupt. With an interrupt, the parse polls it at token boundaries and
-/// fails with `XML_ERR_USER_STOP` (111) once it fires; not interrupted, it
-/// returns exactly what [`xml_read_memory`] returns.
+/// interrupt. With an interrupt, the parse polls it every 256 tokens, every
+/// 256 attributes inside a tag, and once more at the end. It fails with
+/// `XML_ERR_USER_STOP` (111) once it fires; not interrupted, it returns
+/// exactly what [`xml_read_memory`] returns.
 pub fn xml_read_memory_with(
     buffer: &[u8],
     url: Option<&str>,
@@ -887,6 +891,11 @@ fn parse_chunk(
     // As the one-shot parse does: the push result kept whatever capacity
     // its doubling reached, up to 2.5x its nodes (#70).
     rusty_xml_core::arena::finish(&mut doc);
+    // Once more at the end, as the one-shot parse (#109).
+    if interrupt.is_some_and(|i| i.is_interrupted()) {
+        let e = XmlError::new(XML_ERR_USER_STOP, "Parser interrupted", 0, 0);
+        return push_fail(ctxt, e, None, true);
+    }
     ctxt.buf = Vec::new();
     ctxt.buf.shrink_to_fit();
     ctxt.last_error = None;
@@ -2138,6 +2147,18 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    /// Poll the interrupt whatever the tick count: inside a tag, where one
+    /// token can be the whole input (#109).
+    #[cold]
+    #[inline(never)]
+    fn poll_now(&mut self) -> Result<(), XmlError> {
+        if self.interrupt.as_ref().is_some_and(|p| p.check().is_err()) {
+            self.interrupted = true;
+            return Err(self.err(XML_ERR_USER_STOP, "Parser interrupted"));
+        }
+        Ok(())
+    }
+
     fn ampl_error(&self) -> XmlError {
         self.err(
             XML_ERR_RESOURCE_LIMIT,
@@ -2828,6 +2849,15 @@ impl<'a> Parser<'a> {
         // earlier attribute left behind instead of a fresh String (#52).
         let mut raw_attrs: Vec<RawAttr<'a>> = self.scratch_raw.take().unwrap_or_default();
         let mut n_raw = 0usize;
+        // One tag can be the whole input, so its attributes are polled too
+        // (#109). One compare per attribute, against a bound nothing reaches
+        // when there is no interrupt.
+        let first_poll = if self.interrupt.is_some() {
+            ATTR_POLL
+        } else {
+            usize::MAX
+        };
+        let mut next_poll = first_poll;
         loop {
             let before_ws = self.pos;
             self.skip_s()?;
@@ -2840,6 +2870,10 @@ impl<'a> Parser<'a> {
             // error.
             if !had_ws {
                 return Err(self.err(XML_ERR_SPACE_REQUIRED, "attributes construct error"));
+            }
+            if n_raw == next_poll {
+                self.poll_now()?;
+                next_poll += ATTR_POLL;
             }
             let an = self.parse_qname()?;
             self.skip_s()?;
@@ -2992,7 +3026,12 @@ impl<'a> Parser<'a> {
         // the entries keep their buffers for the next element (#52).
         let mut sax_attrs: Vec<SaxAttr> = self.scratch_sax.take().unwrap_or_default();
         let mut n_sax = 0usize;
+        let mut next_poll = first_poll;
         for raw in &mut raw_attrs[..n_raw] {
+            if n_sax == next_poll {
+                self.poll_now()?;
+                next_poll += ATTR_POLL;
+            }
             let (ap, al) = raw.qname.parts();
             let is_ns = match ap {
                 None => al == "xmlns",
@@ -3061,34 +3100,29 @@ impl<'a> Parser<'a> {
             } else {
                 let seen = seen_qnames.get_or_insert_with(|| {
                     let mut set = WideSeen::with_capacity(n_raw);
-                    for a in accepted {
-                        set.insert((a.prefix.as_deref(), a.local.as_str()));
+                    for (i, a) in accepted.iter().enumerate() {
+                        set.first_at((a.prefix.as_deref(), a.local.as_str()), i);
                     }
                     set
                 });
-                // The set holds hashes, not names, so a hit is confirmed by a
-                // scan. A real duplicate is fatal, so that scan runs once.
-                if !seen.insert((ap, al))
-                    && accepted
-                        .iter()
-                        .any(|s| s.prefix.as_deref() == ap && s.local == al)
-                {
+                if seen.repeats((ap, al), n_sax, |i| {
+                    accepted[i].prefix.as_deref() == ap && accepted[i].local == al
+                }) {
                     return Err(self.err(XML_ERR_ATTRIBUTE_REDEFINED, "Attribute redefined"));
                 }
                 let seen_keys = seen_keys.get_or_insert_with(|| {
                     let mut set = WideSeen::with_capacity(n_raw);
-                    for a in accepted {
-                        set.insert((a.uri.as_deref(), a.local.as_str()));
+                    for (i, a) in accepted.iter().enumerate() {
+                        set.first_at((a.uri.as_deref(), a.local.as_str()), i);
                     }
                     set
                 });
-                // Hashes again, confirmed the same way. The owned set this
-                // replaces cloned a URI and a name per attribute.
-                if !seen_keys.insert((uri.as_deref(), al))
-                    && uri.is_some()
-                    && accepted
-                        .iter()
-                        .any(|s| s.uri.as_deref() == uri.as_deref() && s.local == al)
+                // This duplicate is not fatal, so one tag can hold any number
+                // of them; each is confirmed at one position (#112).
+                if uri.is_some()
+                    && seen_keys.repeats((uri.as_deref(), al), n_sax, |i| {
+                        accepted[i].uri == uri && accepted[i].local == al
+                    })
                 {
                     self.ns_error("Attribute redefined after namespace expansion");
                 }
@@ -3979,6 +4013,10 @@ fn parse_utf8(
             settle_encoding(&mut p.doc, enc, p.sax);
             // The arena was reserved from the markup; give back what it overshot.
             rusty_xml_core::arena::finish(&mut p.doc);
+            // Once more at the end: a document of fewer tokens than one poll
+            // interval was only ever checked on entry, and a cancel during
+            // the last ones returned `Ok` (#109).
+            p.poll_now()?;
             Ok(p.doc)
         }
         Err(e) => {
@@ -4076,8 +4114,22 @@ fn apply_dtd_defaults(
         let Some(list) = by_elem.get(doc.name(id)) else {
             continue;
         };
+        // `xml_get_prop` and `xml_set_prop` walk the attributes, once each per
+        // default: a list past `ATTR_SCAN_MAX` looks the element's own names
+        // up in a set and appends instead (#112).
+        let wide: Option<std::collections::HashSet<String>> =
+            (list.len() > ATTR_SCAN_MAX).then(|| {
+                doc.attrs(id)
+                    .filter(|&a| doc.prefix(a).is_none())
+                    .map(|a| doc.name(a).to_string())
+                    .collect()
+            });
         for (aname, v) in list.iter() {
-            if doc.xml_get_prop(id, aname).is_none() {
+            let missing = match &wide {
+                None => doc.xml_get_prop(id, aname).is_none(),
+                Some(own) => !own.contains(*aname),
+            };
+            if missing {
                 if budget == 0 {
                     return Err(XmlError::new(
                         XML_ERR_INTERNAL_ERROR,
@@ -4087,7 +4139,7 @@ fn apply_dtd_defaults(
                     ));
                 }
                 budget -= 1;
-                doc.xml_set_prop(id, aname, v);
+                doc.add_attr(id, aname, None, v);
             }
         }
     }
@@ -4153,10 +4205,11 @@ fn has_bare_ampersand(s: &str) -> bool {
 fn normalize_tokenized_attrs(doc: &mut XmlDoc) {
     let Some(dtd) = doc.dtd.as_ref() else { return };
     // Element QName to the QNames of its attributes declared other than CDATA.
-    let mut tokenized: std::collections::HashMap<&str, Vec<&str>> = Default::default();
+    let mut tokenized: std::collections::HashMap<&str, std::collections::HashSet<&str>> =
+        Default::default();
     for ((e, a), d) in &dtd.attributes {
         if d.att_type != "CDATA" {
-            tokenized.entry(e.as_str()).or_default().push(a.as_str());
+            tokenized.entry(e.as_str()).or_default().insert(a.as_str());
         }
     }
     // The common case is a DTD with no tokenized attribute at all.
@@ -4166,6 +4219,7 @@ fn normalize_tokenized_attrs(doc: &mut XmlDoc) {
 
     let mut edits: Vec<(NodeId, String)> = Vec::new();
     let mut prefixed = String::new();
+    let mut attr_qname = String::new();
     doc.walk(
         NodeId::DOCUMENT,
         |x| {
@@ -4198,7 +4252,16 @@ fn normalize_tokenized_attrs(doc: &mut XmlDoc) {
                 // still a tab here and belongs to the token around it.
                 // Splitting on it merged two tokens out of one.
                 if (v.starts_with(' ') || v.ends_with(' ') || v.contains("  "))
-                    && names.iter().any(|n| doc.qname_is(at, n))
+                    && names.contains(match doc.prefix(at) {
+                        None => doc.name(at),
+                        Some(p) => {
+                            attr_qname.clear();
+                            attr_qname.push_str(p);
+                            attr_qname.push(':');
+                            attr_qname.push_str(doc.name(at));
+                            &attr_qname
+                        }
+                    })
                 {
                     let norm = v
                         .split(' ')

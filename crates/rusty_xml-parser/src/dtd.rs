@@ -46,6 +46,10 @@ pub fn xml_parse_dtd_with(
     )?;
     dtd.public_id = public_id.map(str::to_string);
     dtd.system_id = system_id.map(str::to_string);
+    // Once more at the end, as the document parse (#109).
+    if settings.is_interrupted() {
+        return Err(interrupted_error());
+    }
     Ok(dtd)
 }
 
@@ -1657,6 +1661,7 @@ pub fn merge_dtd(dst: &mut XmlDtd, src: XmlDtd) {
 /// with `)*`.
 fn validate_contentspec(spec: &str) -> Result<bool, &'static str> {
     let mut p = SpecParser {
+        s: spec,
         b: spec.as_bytes(),
         i: 0,
         depth: 0,
@@ -1706,6 +1711,7 @@ fn validate_contentspec(spec: &str) -> Result<bool, &'static str> {
 }
 
 struct SpecParser<'a> {
+    s: &'a str,
     b: &'a [u8],
     i: usize,
     depth: u32,
@@ -1736,10 +1742,10 @@ impl SpecParser<'_> {
     fn name(&mut self) -> Result<(), &'static str> {
         let start = self.i;
         // Names here are ASCII in practice, but a UTF-8 name must not be cut
-        // mid-character, so decode properly.
-        let rest = match std::str::from_utf8(&self.b[self.i..]) {
-            Ok(r) => r,
-            Err(_) => return Err("invalid UTF-8 in the content model"),
+        // mid-character, so decode properly. Sliced from the text: validating
+        // the rest of the model again for every name was quadratic (#112).
+        let Some(rest) = self.s.get(self.i..) else {
+            return Err("invalid UTF-8 in the content model");
         };
         let mut chars = rest.char_indices();
         match chars.next() {

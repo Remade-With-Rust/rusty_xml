@@ -134,7 +134,8 @@ pub fn html_read_memory(
 /// (`XML_ERR_RESOURCE_LIMIT`, 114, libxml2's "Excessive depth in document"
 /// message) is recorded in [`XmlDoc::warnings`].
 ///
-/// With an interrupt, the parse polls it at token boundaries and fails with
+/// With an interrupt, the parse polls it about every 16 KiB of input, inside
+/// a long attribute list too, and once more at the end. It fails with
 /// `XML_ERR_USER_STOP` (111) once it fires; not interrupted, it returns
 /// exactly what [`html_read_memory`] returns.
 ///
@@ -361,6 +362,11 @@ fn html_parse_str(
         return Err(interrupted());
     }
     rusty_xml_core::arena::finish(&mut p.doc);
+    // Once more at the end: an interrupt that fired during the last token
+    // used to be missed, and the call returned `Ok` (#109).
+    if interrupt.is_some_and(|i| i.is_interrupted()) {
+        return Err(interrupted());
+    }
     Ok(p.doc)
 }
 
@@ -372,6 +378,9 @@ struct Open {
 
 /// Input bytes parsed between two polls of an interruptible parse.
 const POLL_BYTES: usize = 16 * 1024;
+
+/// Attributes of one wide tag added to the tree between two polls (#109).
+const ATTR_POLL: usize = 4096;
 
 /// Stack depth at which the open-element stack gets an index.
 ///
@@ -540,7 +549,8 @@ impl<'a> Parser<'a> {
     #[cold]
     #[inline(never)]
     fn poll(&mut self) -> bool {
-        if self.halted {
+        // Once it has fired it stays fired, whatever a later poll would say.
+        if self.halted || self.stopped {
             return true;
         }
         if let Some(p) = &self.interrupt {
@@ -964,7 +974,9 @@ impl<'a> Parser<'a> {
     /// End tags parse and discard theirs.
     fn attributes(&mut self, keep: bool) {
         self.skip_blanks();
-        while self.pos < self.b.len() {
+        // Bounded like the content loop, by the next poll: one tag can be the
+        // whole input (#109). The same one compare per attribute as before.
+        while self.pos < self.limit || self.more_attributes() {
             match self.b[self.pos] {
                 b'>' => break,
                 b'/' => {
@@ -994,6 +1006,15 @@ impl<'a> Parser<'a> {
             }
             self.skip_blanks();
         }
+    }
+
+    /// At `limit` inside a tag: is there more to read? Not at the end of the
+    /// input, nor once the interrupt has fired. A halted parser (whose `limit`
+    /// is 0) still reads the tag to its end, as it always has.
+    #[cold]
+    #[inline(never)]
+    fn more_attributes(&mut self) -> bool {
+        self.pos < self.b.len() && (self.halted || !self.poll())
     }
 
     /// `htmlParseElementInternal` + `htmlParseStartTag`.
@@ -1078,10 +1099,11 @@ impl<'a> Parser<'a> {
         let attrs = std::mem::take(&mut self.attrs);
         let mut seen = WideSeen::with_capacity(attrs.len());
         for (i, (n, v)) in attrs.iter().enumerate() {
-            // A hash hit is only a maybe; the scan confirms it, and runs for
-            // real repeats and the rare collision only.
-            if seen.insert(n.as_ref()) || !attrs[..i].iter().any(|(m, _)| m == n) {
+            if !seen.repeats(n.as_ref(), i, |j| attrs[j].0 == *n) {
                 self.add_attribute(el, n, v);
+            }
+            if i % ATTR_POLL == ATTR_POLL - 1 && self.interrupt.is_some() && self.poll() {
+                break;
             }
         }
         self.attrs = attrs;

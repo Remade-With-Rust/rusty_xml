@@ -74,6 +74,23 @@ fn watches(cfg: &ParseCfg<'_>) -> bool {
     cfg.sax_stop || cfg.settings.interrupt.is_some() || cfg.settings.max_nodes != 0
 }
 
+/// Is there an interrupt or a node cap? One flag, so an ordinary SAX parse
+/// tests no more per token than it did before the cap.
+fn counts(s: &ParseSettings<'_>) -> bool {
+    s.interrupt.is_some() || s.max_nodes != 0
+}
+
+/// The attribute count at which a tag first takes the cold path,
+/// [`Parser::attr_gate`]. The same for every tag, so it is worked out once per
+/// parse; `usize::MAX` when there is nothing to check.
+fn first_attr_gate(s: &ParseSettings<'_>) -> usize {
+    if counts(s) {
+        ATTR_POLL.min(s.attribute_cap())
+    } else {
+        s.attribute_cap()
+    }
+}
+
 /// What a parse needs from its caller beyond the option bits.
 #[derive(Clone, Copy, Default)]
 struct ParseCfg<'a> {
@@ -881,6 +898,8 @@ fn fresh_parser<'a>(
         ampl: Ampl::new(cfg.settings.max_amplification),
         ent_depth: 0,
         watch: watches(&cfg),
+        counts: counts(&cfg.settings),
+        first_gate: first_attr_gate(&cfg.settings),
         interrupt: cfg.settings.interrupt.map(InterruptPoll::new),
         interrupted: false,
         depth_cap: xml_depth_cap(&cfg.settings, options),
@@ -1348,20 +1367,21 @@ impl<'a> QName<'a> {
     }
 }
 
-/// ASCII name-character classes, bit 0 NameStartChar and bit 1 NameChar.
+/// Name-character classes, bit 0 NameStartChar, bit 1 NameChar and bit 2 the
+/// colon. ASCII only: every other byte is 0, and takes the decoding path.
 /// XML 1.0 5th edition and the older classes (`XML_PARSE_OLD10`) agree on
 /// ASCII. One load replaces `xml_is_name_char`'s chain of range tests, which
 /// was 7% of a SAX parse (#52).
-static ASCII_NAME: [u8; 128] = ascii_name_table();
+static ASCII_NAME: [u8; 256] = ascii_name_table();
 
-const fn ascii_name_table() -> [u8; 128] {
-    let mut t = [0u8; 128];
+const fn ascii_name_table() -> [u8; 256] {
+    let mut t = [0u8; 256];
     let mut c = 0;
     while c < 128 {
         let b = c as u8;
         let start = b.is_ascii_alphabetic() || b == b'_' || b == b':';
         let name = start || b.is_ascii_digit() || b == b'-' || b == b'.';
-        t[c] = (start as u8) | ((name as u8) << 1);
+        t[c] = (start as u8) | ((name as u8) << 1) | (((b == b':') as u8) << 2);
         c += 1;
     }
     t
@@ -1445,6 +1465,10 @@ struct Parser<'a> {
     interrupted: bool,
     /// The nesting cap from the settings and `XML_PARSE_HUGE` (#71).
     depth_cap: u32,
+    /// See [`counts`].
+    counts: bool,
+    /// See [`first_attr_gate`].
+    first_gate: usize,
     /// [`ParseSettings::max_nodes`], checked with the interrupt.
     node_cap: usize,
     /// [`ParseSettings::max_attributes`].
@@ -1667,10 +1691,11 @@ impl<'a> Parser<'a> {
             let mut n = 0;
             let mut colons = 0usize;
             for &b in run {
-                if b >= 0x80 || ASCII_NAME[b as usize] & 2 == 0 {
+                let class = ASCII_NAME[usize::from(b)];
+                if class & 2 == 0 {
                     break;
                 }
-                colons += usize::from(b == b':');
+                colons += usize::from(class >> 2);
                 n += 1;
             }
             if colons > 0 {
@@ -2084,6 +2109,9 @@ impl<'a> Parser<'a> {
         if self.sax.stop_requested() {
             return Err(self.err(XML_ERR_USER_STOP, "Parser stopped"));
         }
+        if !self.counts {
+            return Ok(());
+        }
         if self.doc.len() > self.node_cap {
             return Err(self.err(XML_ERR_RESOURCE_LIMIT, too_many_nodes(self.node_cap)));
         }
@@ -2108,18 +2136,6 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    /// The attribute count at which the tag being read next takes the cold
-    /// path, [`Parser::attr_gate`]: the next poll or the cap, whichever comes
-    /// first. `usize::MAX` with neither, so an ordinary tag pays one compare.
-    fn next_attr_gate(&self, n: usize) -> usize {
-        let poll = if self.interrupt.is_some() || self.node_cap != usize::MAX {
-            n + ATTR_POLL
-        } else {
-            usize::MAX
-        };
-        poll.min(self.attr_cap)
-    }
-
     /// `n` attributes of this tag are read and there is another.
     #[cold]
     #[inline(never)]
@@ -2131,7 +2147,11 @@ impl<'a> Parser<'a> {
             return Err(self.err(XML_ERR_RESOURCE_LIMIT, too_many_nodes(self.node_cap)));
         }
         self.poll_now()?;
-        Ok(self.next_attr_gate(n))
+        Ok(if self.counts {
+            self.attr_cap.min(n + ATTR_POLL)
+        } else {
+            self.attr_cap
+        })
     }
 
     fn ampl_error(&self) -> XmlError {
@@ -2435,6 +2455,12 @@ impl<'a> Parser<'a> {
             ampl: Ampl::sub(),
             ent_depth: self.ent_depth + 1,
             watch: self.node_cap != usize::MAX,
+            counts: self.node_cap != usize::MAX,
+            first_gate: if self.node_cap != usize::MAX {
+                ATTR_POLL.min(self.attr_cap)
+            } else {
+                self.attr_cap
+            },
             interrupt: None,
             interrupted: false,
             depth_cap: self.depth_cap,
@@ -2831,7 +2857,7 @@ impl<'a> Parser<'a> {
         let mut n_raw = 0usize;
         // One tag can be the whole input, so its attributes are polled too
         // (#109) and capped (#110).
-        let mut gate = self.next_attr_gate(0);
+        let mut gate = self.first_gate;
         loop {
             let before_ws = self.pos;
             self.skip_s()?;
@@ -2999,11 +3025,7 @@ impl<'a> Parser<'a> {
         // the entries keep their buffers for the next element (#52).
         let mut sax_attrs: Vec<SaxAttr> = self.scratch_sax.take().unwrap_or_default();
         let mut n_sax = 0usize;
-        let mut gate = self.next_attr_gate(0);
         for raw in &mut raw_attrs[..n_raw] {
-            if n_sax == gate {
-                gate = self.attr_gate(n_sax)?;
-            }
             let (ap, al) = raw.qname.parts();
             let is_ns = match ap {
                 None => al == "xmlns",
@@ -3070,6 +3092,10 @@ impl<'a> Parser<'a> {
                     self.ns_error("Attribute redefined after namespace expansion");
                 }
             } else {
+                // The caps were checked as the tag was read.
+                if n_sax % ATTR_POLL == 0 {
+                    self.poll_now()?;
+                }
                 let seen = seen_qnames.get_or_insert_with(|| {
                     let mut set = WideSeen::with_capacity(n_raw);
                     for (i, a) in accepted.iter().enumerate() {
@@ -3345,6 +3371,8 @@ impl<'a> Parser<'a> {
             ampl,
             ent_depth: 0,
             watch: watches(&cfg),
+            counts: counts(&cfg.settings),
+            first_gate: first_attr_gate(&cfg.settings),
             interrupt: cfg.settings.interrupt.map(InterruptPoll::new),
             interrupted: false,
             depth_cap: xml_depth_cap(&cfg.settings, options),
@@ -3969,6 +3997,8 @@ fn parse_utf8(
         ampl: Ampl::new(cfg.settings.max_amplification),
         ent_depth: 0,
         watch: watches(&cfg),
+        counts: counts(&cfg.settings),
+        first_gate: first_attr_gate(&cfg.settings),
         interrupt: cfg.settings.interrupt.map(InterruptPoll::new),
         interrupted: false,
         depth_cap: xml_depth_cap(&cfg.settings, options),

@@ -3073,7 +3073,7 @@ impl<'a> Parser<'a> {
                 let seen = seen_qnames.get_or_insert_with(|| {
                     let mut set = WideSeen::with_capacity(n_raw);
                     for (i, a) in accepted.iter().enumerate() {
-                        set.first_at((a.prefix.as_deref(), a.local.as_str()), i);
+                        set.add((a.prefix.as_deref(), a.local.as_str()), i);
                     }
                     set
                 });
@@ -3085,7 +3085,7 @@ impl<'a> Parser<'a> {
                 let seen_keys = seen_keys.get_or_insert_with(|| {
                     let mut set = WideSeen::with_capacity(n_raw);
                     for (i, a) in accepted.iter().enumerate() {
-                        set.first_at((a.uri.as_deref(), a.local.as_str()), i);
+                        set.add((a.uri.as_deref(), a.local.as_str()), i);
                     }
                     set
                 });

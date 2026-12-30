@@ -69,16 +69,33 @@ const MAX_NAME: usize = 100;
 /// stands, and whether the compiler inlined it changed with unrelated edits.
 #[inline(never)]
 fn fold_name(s: &str) -> String {
-    s.chars()
-        .map(|c| {
-            if c == '\0' {
-                '\u{fffd}'
-            } else {
-                c.to_ascii_lowercase()
-            }
-        })
-        .collect()
+    let mut s = s.to_ascii_lowercase();
+    if s.contains('\0') {
+        s = s.replace('\0', "\u{fffd}");
+    }
+    s
 }
+
+/// What a byte means inside a name: it ends one, it ends an attribute's name,
+/// or the name has to be folded.
+const NAME_END: u8 = 1;
+const NAME_END_ATTR: u8 = 2;
+const NAME_FOLD: u8 = 4;
+
+static NAME_CLASS: [u8; 256] = {
+    let mut t = [0; 256];
+    let mut c = 0;
+    while c < 256 {
+        t[c] = match c as u8 {
+            b'/' | b'>' | b' ' | b'\t' | b'\n' | 0x0c | b'\r' => NAME_END | NAME_END_ATTR,
+            b'=' => NAME_END_ATTR,
+            0 | b'A'..=b'Z' => NAME_FOLD,
+            _ => 0,
+        };
+        c += 1;
+    }
+    t
+};
 
 /// `IS_WS_HTML`.
 #[inline]
@@ -1194,15 +1211,17 @@ impl<'a, S: Sink> Parser<'a, S> {
             return Cow::Borrowed("");
         }
         let mut i = start + 1;
-        let mut fold = b[start].is_ascii_uppercase() || b[start] == 0;
+        let end = if attr { NAME_END_ATTR } else { NAME_END };
+        let mut classes = NAME_CLASS[usize::from(b[start])];
         while i < b.len() {
-            let c = b[i];
-            if c == b'/' || c == b'>' || is_ws(c) || (attr && c == b'=') {
+            let class = NAME_CLASS[usize::from(b[i])];
+            if class & end != 0 {
                 break;
             }
-            fold |= c.is_ascii_uppercase() || c == 0;
+            classes |= class;
             i += 1;
         }
+        let fold = classes & NAME_FOLD != 0;
         // The first byte may begin a multi-byte character; step to its end so
         // the slice stays on a boundary.
         while i < b.len() && !self.src.is_char_boundary(i) {
@@ -1251,6 +1270,9 @@ impl<'a, S: Sink> Parser<'a, S> {
     /// End tags parse and discard theirs.
     fn attributes(&mut self, keep: bool) {
         self.skip_blanks();
+        if self.peek(0) == Some(b'>') {
+            return;
+        }
         // Bounded like the content loop, by the next poll: one tag can be the
         // whole input (#109). The same one compare per attribute as before.
         while self.pos < self.limit || self.more_attributes() {

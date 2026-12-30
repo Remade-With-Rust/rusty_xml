@@ -2141,10 +2141,46 @@ pub static HTML5_ENTITIES: &[(&str, &str)] = &[
 
 /// Look up a named character reference. `None` if it is not an HTML5 name.
 pub fn html_entity(name: &str) -> Option<&'static str> {
-    HTML5_ENTITIES
-        .binary_search_by(|(n, _)| (*n).cmp(name))
+    find(HTML5_ENTITIES, &HTML5_FIRST, name.as_bytes())
+}
+
+/// Where each first byte's names start in a sorted table: those of `c` are
+/// `FIRST[c]..FIRST[c + 1]`. Every name begins with an ASCII letter.
+type First = [u16; 129];
+
+static HTML5_FIRST: First = first_letters(HTML5_ENTITIES);
+static LEGACY_FIRST: First = first_letters(LEGACY);
+
+const fn first_letters(table: &[(&str, &str)]) -> First {
+    let mut first = [0; 129];
+    let (mut i, mut c) = (0, 0);
+    while c < first.len() {
+        while i < table.len() && (table[i].0.as_bytes()[0] as usize) < c {
+            i += 1;
+        }
+        first[c] = i as u16;
+        c += 1;
+    }
+    first
+}
+
+/// Binary search among the names that share `name`'s first letter.
+#[inline]
+fn find(
+    table: &'static [(&'static str, &'static str)],
+    first: &First,
+    name: &[u8],
+) -> Option<&'static str> {
+    let (&c, rest) = name.split_first()?;
+    let c = usize::from(c);
+    if c >= 128 {
+        return None;
+    }
+    let names = &table[usize::from(first[c])..usize::from(first[c + 1])];
+    names
+        .binary_search_by(|(n, _)| n.as_bytes()[1..].cmp(rest))
         .ok()
-        .map(|i| HTML5_ENTITIES[i].1)
+        .map(|i| names[i].1)
 }
 
 /// Expand character references in HTML text, by libxml2's rules for text
@@ -2270,10 +2306,7 @@ static LEGACY: &[(&str, &str)] = &[
 const LEGACY_MAX: usize = 6;
 
 fn legacy_entity(name: &[u8]) -> Option<&'static str> {
-    LEGACY
-        .binary_search_by(|(n, _)| n.as_bytes().cmp(name))
-        .ok()
-        .map(|i| LEGACY[i].1)
+    find(LEGACY, &LEGACY_FIRST, name)
 }
 
 /// What to do with U+0000.
@@ -2481,6 +2514,18 @@ mod legacy_tests {
         for (n, v) in LEGACY {
             assert_eq!(html_entity(n), Some(*v), "{n}");
             assert!(n.len() <= LEGACY_MAX);
+        }
+    }
+
+    #[test]
+    fn every_name_is_found_and_its_neighbours_are_not() {
+        for (n, v) in HTML5_ENTITIES {
+            assert_eq!(html_entity(n), Some(*v), "{n}");
+            let longer = format!("{n}\u{e9}");
+            assert_eq!(html_entity(&longer), None);
+        }
+        for n in ["", "0", "\u{e9}", "\u{7f}", "zzz", "A"] {
+            assert_eq!(html_entity(n), None, "{n}");
         }
     }
 

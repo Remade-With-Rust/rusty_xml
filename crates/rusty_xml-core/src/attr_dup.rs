@@ -26,10 +26,18 @@ impl WideSeen {
         WideSeen(HashMap::with_capacity(n))
     }
 
+    /// Record `key`; `false` when its hash was already present. Kept because
+    /// the parser crates up to 0.11.3 call it and accept a newer core; new
+    /// code uses [`WideSeen::first_at`] or [`WideSeen::repeats`].
+    #[inline]
+    pub fn insert<K: Hash>(&mut self, key: K) -> bool {
+        self.first_at(key, 0).is_none()
+    }
+
     /// Record `key` for the attribute at `at`. `Some(first)` when its hash was
     /// already present, from the attribute at `first`.
     #[inline]
-    pub fn insert<K: Hash>(&mut self, key: K, at: usize) -> Option<usize> {
+    pub fn first_at<K: Hash>(&mut self, key: K, at: usize) -> Option<usize> {
         let h = self.0.hasher().hash_one(key);
         match self.0.entry(h) {
             Entry::Occupied(e) => Some(*e.get()),
@@ -44,7 +52,7 @@ impl WideSeen {
     /// attribute? `is(i)` says whether the attribute at `i` has the key.
     #[inline]
     pub fn repeats<K: Hash>(&mut self, key: K, at: usize, is: impl Fn(usize) -> bool) -> bool {
-        match self.insert(key, at) {
+        match self.first_at(key, at) {
             None => false,
             Some(first) => is(first) || (0..at).any(is),
         }

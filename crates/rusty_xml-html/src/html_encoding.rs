@@ -118,7 +118,7 @@ enum Step {
 }
 
 impl<'a> Scan<'a> {
-    fn new(b: &'a [u8], src: Option<&'a str>, at: usize) -> Self {
+    fn new(b: &'a [u8], src: Option<&'a str>, at: usize, ignore_meta: bool) -> Self {
         let hi = next_non_ascii(b, at, at + WINDOW);
         Scan {
             b,
@@ -126,7 +126,7 @@ impl<'a> Scan<'a> {
             lo: at,
             ascii: Self::slice(b, src, at, hi),
             pos: at,
-            ignore_meta: false,
+            ignore_meta,
         }
     }
 
@@ -163,7 +163,7 @@ impl<'a> Scan<'a> {
     /// Re-anchor the window after a name ran past it.
     fn rescan(&mut self) {
         if self.pos > self.hi() {
-            *self = Scan::new(self.b, self.src, self.pos);
+            *self = Scan::new(self.b, self.src, self.pos, self.ignore_meta);
         }
     }
 
@@ -431,8 +431,7 @@ impl<'a> Scan<'a> {
 /// `src` is the input as text when it is valid UTF-8; `ignore_meta` is
 /// `HTML_PARSE_IGNORE_ENC`.
 pub(crate) fn decide<'a>(b: &'a [u8], src: Option<&'a str>, ignore_meta: bool) -> Decision {
-    let mut s = Scan::new(b, src, 0);
-    s.ignore_meta = ignore_meta;
+    let mut s = Scan::new(b, src, 0, ignore_meta);
     if s.rest_is_ascii() {
         return Decision::Utf8;
     }

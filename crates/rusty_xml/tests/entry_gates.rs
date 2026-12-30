@@ -412,3 +412,51 @@ fn gate_encoding_override_and_ignore_enc() {
     assert_eq!(p(meta, None, 0), "\u{c3}\u{a9}");
     assert_eq!(p(meta, Some("UTF-8"), 0), "é");
 }
+
+// ---- an interrupt that fires late ------------------------------------------
+
+/// An interrupt that fires after the entry check fails the call, however few
+/// tokens the document has (#109): every entry polls once more at the end.
+#[test]
+fn gate_interrupt_during_the_last_token() {
+    let small = b"<r><a/><b/></r>";
+    for (name, entry) in xml_entries() {
+        let (f, _) = fires_on(2);
+        let e = entry(small, &ParseSettings::new().with_interrupt(&f));
+        assert_eq!(e.unwrap_err().code, XML_ERR_USER_STOP, "{name}");
+    }
+    // Push: the two chunk checks pass, the one at the end does not.
+    let (f, _) = fires_on(3);
+    assert_eq!(push(small, Some(&f)).unwrap_err().code, XML_ERR_USER_STOP);
+    let (f, _) = fires_on(2);
+    let s = ParseSettings::new().with_interrupt(&f);
+    let e = html_read_memory_with(b"<p a=1>", None, None, 0, &s).unwrap_err();
+    assert_eq!(e.code, XML_ERR_USER_STOP);
+    let (f, _) = fires_on(2);
+    let s = ParseSettings::new().with_interrupt(&f);
+    let e = xml_parse_dtd_with(b"<!ENTITY e 'x'>", None, None, &s).unwrap_err();
+    assert_eq!(e.code, XML_ERR_USER_STOP);
+}
+
+/// One tag can be the whole input: its attributes are polled (#109). The
+/// interrupt fires on the third poll and is never asked again, so a parse that
+/// only looked at the ends would finish. Skipped: `xml_parse_dtd` (no tags).
+#[test]
+fn gate_interrupt_inside_one_tag() {
+    let attrs: String = (0..20_000).map(|i| format!(" a{i}='1'")).collect();
+    let x = format!("<r{attrs}/>");
+    for (name, entry) in xml_entries() {
+        let (f, polls) = fires_on(3);
+        let e = entry(x.as_bytes(), &ParseSettings::new().with_interrupt(&f));
+        assert_eq!(e.unwrap_err().code, XML_ERR_USER_STOP, "{name}");
+        assert_eq!(polls.get(), 3, "{name}: stopped at once");
+    }
+    for tag in ["p", "/p"] {
+        let h = format!("<{tag}{attrs}>");
+        let (f, polls) = fires_on(3);
+        let s = ParseSettings::new().with_interrupt(&f);
+        let e = html_read_memory_with(h.as_bytes(), None, None, 0, &s).unwrap_err();
+        assert_eq!(e.code, XML_ERR_USER_STOP, "<{tag}");
+        assert_eq!(polls.get(), 3, "<{tag}: stopped at once");
+    }
+}

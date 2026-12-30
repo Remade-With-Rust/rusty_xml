@@ -1,0 +1,8 @@
+# Docs-only commits do not make a release. The README is packaged by every
+# crate (#100), so without this each edit to it (the install count, twice a
+# week) opened a release of all twelve crates. The regex crate has no negative
+# lookahead: this matches every subject that does not start with "docs:" or
+# "docs(". Anything else releases, dependency bumps without a Conventional
+# Commits prefix included. Skipped commits still appear in the next changelog.
+[workspace]
+release_commits = "^([^d]|d[^o]|do[^c]|doc[^s]|docs[^:(])"

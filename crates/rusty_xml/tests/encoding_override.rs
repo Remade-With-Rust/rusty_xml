@@ -170,3 +170,25 @@ fn html_ignores_an_xml_declarations_encoding() {
     assert_eq!(html_p(b, None, 0).0, "é");
     assert_eq!(html_p(b, None, HTML_PARSE_IGNORE_ENC).0, "é");
 }
+
+/// The flag outlives a name that holds non-ASCII or runs past the scanner's
+/// 4 KiB window, both of which restart it (#113). xmllint `--noenc` gives one
+/// text for all four; it is "cafÃ©" there, by the deliberate UTF-8 difference
+/// above.
+#[test]
+fn html_ignore_enc_survives_a_restarted_scan() {
+    let meta = "<meta charset=\"iso-8859-2\"><p>caf\u{e9}</p>";
+    let long = "x".repeat(5000);
+    for before in [
+        "<q></q>".to_string(),
+        "<q\u{e9}></q\u{e9}>".to_string(),
+        format!("<{long}></{long}>"),
+        format!("<q {long}=1></q>"),
+    ] {
+        let s = format!("{before}{meta}");
+        let (ignored, _) = html_p(s.as_bytes(), None, HTML_PARSE_IGNORE_ENC);
+        assert_eq!(ignored, "caf\u{e9}", "{}", &before[..4]);
+        let (obeyed, _) = html_p(s.as_bytes(), None, 0);
+        assert_eq!(obeyed, "caf\u{102}\u{160}", "without the flag");
+    }
+}

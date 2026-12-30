@@ -350,6 +350,28 @@ pub fn xml_detect_char_encoding(input: &[u8]) -> XmlCharEncoding {
     XmlCharEncoding::None
 }
 
+/// One block of an ASCII-compatible single-byte encoding: runs of ASCII are
+/// copied as they stand, `high` maps the other bytes.
+#[inline(always)]
+fn push_block(out: &mut Vec<u8>, mut block: &[u8], high: impl Fn(u8) -> Option<char>) {
+    while let Some(&b) = block.first() {
+        if b >= 0x80 {
+            if let Some(c) = high(b) {
+                out.extend_from_slice(c.encode_utf8(&mut [0u8; 4]).as_bytes());
+            }
+            block = &block[1..];
+            continue;
+        }
+        let mut n = 0;
+        while block.get(n..n + 16).is_some_and(<[u8]>::is_ascii) {
+            n += 16;
+        }
+        n += block[n..].iter().take_while(|b| b.is_ascii()).count();
+        out.extend_from_slice(&block[..n]);
+        block = &block[n..];
+    }
+}
+
 fn eightbit_to_utf8(
     input: &[u8],
     table: &[u16; 128],
@@ -358,17 +380,9 @@ fn eightbit_to_utf8(
     let mut out = Vec::with_capacity(input.len() * 2);
     for block in input.chunks(CONVERT_BLOCK) {
         poll(interrupt)?;
-        for &b in block {
-            let cp = if b < 0x80 {
-                b as u32
-            } else {
-                table[(b - 0x80) as usize] as u32
-            };
-            if let Some(c) = char::from_u32(cp) {
-                let mut buf = [0u8; 4];
-                out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
-            }
-        }
+        push_block(&mut out, block, |b| {
+            char::from_u32(u32::from(table[usize::from(b - 0x80)]))
+        });
     }
     Ok(out)
 }
@@ -400,11 +414,7 @@ fn latin1_to_utf8(input: &[u8], interrupt: Option<&dyn Interrupt>) -> Result<Vec
     let mut out = Vec::with_capacity(input.len() * 2);
     for block in input.chunks(CONVERT_BLOCK) {
         poll(interrupt)?;
-        for &b in block {
-            let c = b as char;
-            let mut buf = [0u8; 4];
-            out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
-        }
+        push_block(&mut out, block, |b| Some(b as char));
     }
     Ok(out)
 }

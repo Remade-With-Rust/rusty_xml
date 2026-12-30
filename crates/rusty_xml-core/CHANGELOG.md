@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.4](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-core-v0.11.3...rusty_xml-core-v0.11.4) - 2026-12-30
+
+### Added
+
+- caps on nodes and attributes, and an event interface for HTML (#110, #111)
+
+### Fixed
+
+- *(core)* keep WideSeen::insert for the 0.11.3 parser crates
+- IGNORE_ENC after a restarted scan, six superlinear inputs, late cancels (#113, #112, #109)
+
+### Other
+
+- faster HTML names, entities and 8-bit decoding; a smaller duplicate index
+- 28,852 active installs
+- 28,705 active installs
+
 ## [0.11.3](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-core-v0.11.2...rusty_xml-core-v0.11.3) - 2026-12-09
 
 ### Other

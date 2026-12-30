@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.4](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-valid-v0.11.3...rusty_xml-valid-v0.11.4) - 2026-12-30
+
+### Fixed
+
+- C14N time grew with the cube of the namespaces in scope. Ordinary files take 23% less time ([#112](https://github.com/Remade-With-Rust/rusty_xml/issues/112), [#114](https://github.com/Remade-With-Rust/rusty_xml/pull/114)).
+
 ## [0.11.3](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-valid-v0.11.2...rusty_xml-valid-v0.11.3) - 2026-12-09
 
 ### Other

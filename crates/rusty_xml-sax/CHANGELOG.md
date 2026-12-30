@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.4](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-sax-v0.11.3...rusty_xml-sax-v0.11.4) - 2026-12-30
+
+### Added
+
+- `SaxHandler::internal_subset`, which does nothing by default; the doctype of HTML and XML ([#111](https://github.com/Remade-With-Rust/rusty_xml/issues/111), [#115](https://github.com/Remade-With-Rust/rusty_xml/pull/115)).
+
 ## [0.11.3](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-sax-v0.11.2...rusty_xml-sax-v0.11.3) - 2026-12-09
 
 ### Other

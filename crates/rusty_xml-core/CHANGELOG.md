@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.4](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-core-v0.11.3...rusty_xml-core-v0.11.4) - 2026-12-30
+
+### Performance
+
+- ISO-8859-1 and the 8-bit encodings copy runs of ASCII whole ([#116](https://github.com/Remade-With-Rust/rusty_xml/pull/116)).
+
+### Other
+
+- The hidden duplicate-attribute index keeps positions, for the parsers' fixes ([#112](https://github.com/Remade-With-Rust/rusty_xml/issues/112), [#114](https://github.com/Remade-With-Rust/rusty_xml/pull/114), [#116](https://github.com/Remade-With-Rust/rusty_xml/pull/116)).
+
 ## [0.11.3](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-core-v0.11.2...rusty_xml-core-v0.11.3) - 2026-12-09
 
 ### Other

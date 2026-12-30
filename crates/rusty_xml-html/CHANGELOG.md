@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.4](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-html-v0.11.3...rusty_xml-html-v0.11.4) - 2026-12-30
+
+### Added
+
+- `html_sax_parse_memory` and `html_sax_parse_memory_with`: SAX events for HTML, with the tree or, under `XML_PARSE_NO_TREE`, without one ([#111](https://github.com/Remade-With-Rust/rusty_xml/issues/111), [#115](https://github.com/Remade-With-Rust/rusty_xml/pull/115)).
+- `max_nodes` and `max_attributes` stop the parse, keep the tree and record error 114 in its warnings ([#110](https://github.com/Remade-With-Rust/rusty_xml/issues/110), [#115](https://github.com/Remade-With-Rust/rusty_xml/pull/115)).
+
+### Fixed
+
+- `HTML_PARSE_IGNORE_ENC` was lost after a tag or attribute name that holds non-ASCII or passes 4 KiB ([#113](https://github.com/Remade-With-Rust/rusty_xml/issues/113), [#114](https://github.com/Remade-With-Rust/rusty_xml/pull/114)).
+- An interrupt that fires during the last tokens now fails the parse with error 111 instead of returning `Ok`, and long attribute lists are polled ([#109](https://github.com/Remade-With-Rust/rusty_xml/issues/109), [#114](https://github.com/Remade-With-Rust/rusty_xml/pull/114)).
+- Time grew quadratically when a tag with many attributes repeated one ([#112](https://github.com/Remade-With-Rust/rusty_xml/issues/112), [#114](https://github.com/Remade-With-Rust/rusty_xml/pull/114)).
+
+### Performance
+
+- HTML parsing runs 31.5% fewer instructions on larger pages and 3.6% fewer on small ones ([#116](https://github.com/Remade-With-Rust/rusty_xml/pull/116)).
+
 ## [0.11.3](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-html-v0.11.2...rusty_xml-html-v0.11.3) - 2026-12-09
 
 ### Other

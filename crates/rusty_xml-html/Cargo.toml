@@ -16,6 +16,7 @@ exclude = ["tests"]
 
 [dependencies]
 rusty_xml-core = { workspace = true }
+rusty_xml-sax = { workspace = true }
 rusty_xml-tree = { workspace = true }
 
 [lints]

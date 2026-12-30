@@ -78,6 +78,10 @@ attribute is parsed. Windows, release, four alternating rounds:
 rusty_xml still checks what quick-xml leaves to the caller: name characters,
 namespace bindings, duplicate attributes and attribute-value normalization.
 
+**HTML events.** `html_sax_parse_memory` sends the same `SaxHandler` the events
+of an HTML page, after the parser's repairs (implied end tags, void elements).
+With `XML_PARSE_NO_TREE` it builds no tree, for a caller that fills its own.
+
 **Many small documents** (the XML parts of a DOCX, XLSX or PPTX package):
 `xml_sax_parse_memory` and `xml_read_memory` start each parse from the buffers
 the thread's last parse grew, up to 64 KiB, so a SAX parse of a PPTX part makes
@@ -144,14 +148,17 @@ What we *do* gate hard, and what those numbers cost nothing:
   - **HTML nesting** stops at libxml2's cap, 256 levels (2048 under
     `XML_PARSE_HUGE`), so code that walks the tree recursively is safe on any
     page. `ParseSettings::max_depth` raises or removes it.
+  - **Tree size** can be capped: `ParseSettings::max_nodes` and
+    `max_attributes` (off by default) bound what one document or one tag may
+    build, since memory per input byte is high.
 - **Long-running calls can be cancelled.** Every long call has a `*_with`
   form taking one `ParseSettings`: both parsers, SAX, DTD loading, XInclude,
   the reader, XPath, the validators, C14N and save. Its interrupt is an
   `AtomicBool`, a closure or `NeverInterrupt`; the same settings carry the
   depth cap and the amplification limit where a call uses them. A push parse
   takes the interrupt per chunk (`xml_parse_chunk_interruptible`) and its
-  limits from the context. A SAX handler can end a parse with
-  `stop_requested`.
+  limits from the context. An interrupt that fires at any point before the
+  parse returns fails it. A SAX handler can end a parse with `stop_requested`.
 - A seeded fuzzer (`--bin fuzz`) holds four invariants: no panics, chunked
   parsing equals whole parsing at every chunk size, the XML round trip is a
   fixed point, and the HTML round trip reaches one after a second pass, as

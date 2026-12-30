@@ -1,6 +1,6 @@
 //! UTF-8 well-formed document parser. No DTD / HTML / XInclude / recovery (M1).
 
-use rusty_xml_sax::{SaxAttr, SaxHandler};
+use rusty_xml_sax::{SaxAttr, SaxHandler, StopGate};
 use rusty_xml_tree::{CompactString, Interrupt, InterruptPoll, NodeId, NodeKind, Walk, XmlDoc};
 pub use rusty_xml_tree::{ParseSettings, PARSE_MAX_AMPLIFICATION_DEFAULT};
 
@@ -62,6 +62,18 @@ fn xml_depth_cap(s: &ParseSettings<'_>, options: i32) -> u32 {
     u32::try_from(cap).unwrap_or(u32::MAX)
 }
 
+/// The most nodes to reserve up front under [`ParseSettings::max_nodes`]: the
+/// cap, and room for the token that passes it, so reaching it does not double
+/// the arena.
+fn node_reserve_cap(s: &ParseSettings<'_>) -> usize {
+    s.node_cap().saturating_add(ATTR_POLL)
+}
+
+/// Is there anything to check between tokens?
+fn watches(cfg: &ParseCfg<'_>) -> bool {
+    cfg.sax_stop || cfg.settings.interrupt.is_some() || cfg.settings.max_nodes != 0
+}
+
 /// What a parse needs from its caller beyond the option bits.
 #[derive(Clone, Copy, Default)]
 struct ParseCfg<'a> {
@@ -109,101 +121,6 @@ impl Ampl {
             off: true,
             ..Self::default()
         }
-    }
-}
-
-/// A SAX handler wrapper for `xml_sax_parse_memory`: once the handler asks to
-/// stop, no event but `end_document` reaches it, as with libxml2's
-/// `disableSAX = 2` (where `endDocument` is still called).
-struct StopGate<'h> {
-    inner: &'h mut dyn SaxHandler,
-    stopped: bool,
-}
-
-impl StopGate<'_> {
-    #[inline]
-    fn after(&mut self) {
-        if self.inner.stop_requested() {
-            self.stopped = true;
-        }
-    }
-}
-
-impl SaxHandler for StopGate<'_> {
-    fn set_document_locator(&mut self) {
-        if !self.stopped {
-            self.inner.set_document_locator();
-            self.after();
-        }
-    }
-    fn start_document(&mut self) {
-        if !self.stopped {
-            self.inner.start_document();
-            self.after();
-        }
-    }
-    fn end_document(&mut self) {
-        self.inner.end_document();
-    }
-    fn start_element_ns(
-        &mut self,
-        local: &str,
-        prefix: Option<&str>,
-        uri: Option<&str>,
-        namespaces: &[(Option<String>, String)],
-        attributes: &[SaxAttr],
-        nb_defaulted: i32,
-    ) {
-        if !self.stopped {
-            self.inner
-                .start_element_ns(local, prefix, uri, namespaces, attributes, nb_defaulted);
-            self.after();
-        }
-    }
-    fn end_element_ns(&mut self, local: &str, prefix: Option<&str>, uri: Option<&str>) {
-        if !self.stopped {
-            self.inner.end_element_ns(local, prefix, uri);
-            self.after();
-        }
-    }
-    fn characters(&mut self, data: &str) {
-        if !self.stopped {
-            self.inner.characters(data);
-            self.after();
-        }
-    }
-    fn cdata_block(&mut self, data: &str) {
-        if !self.stopped {
-            self.inner.cdata_block(data);
-            self.after();
-        }
-    }
-    fn comment(&mut self, data: &str) {
-        if !self.stopped {
-            self.inner.comment(data);
-            self.after();
-        }
-    }
-    fn processing_instruction(&mut self, target: &str, data: Option<&str>) {
-        if !self.stopped {
-            self.inner.processing_instruction(target, data);
-            self.after();
-        }
-    }
-    fn warning(&mut self, msg: &str) {
-        if !self.stopped {
-            self.inner.warning(msg);
-            self.after();
-        }
-    }
-    fn error(&mut self, msg: &str) {
-        if !self.stopped {
-            self.inner.error(msg);
-            self.after();
-        }
-    }
-    fn stop_requested(&self) -> bool {
-        self.stopped
     }
 }
 
@@ -411,10 +328,7 @@ fn sax_parse(
     settings: &ParseSettings<'_>,
     pools: &mut ParsePools,
 ) -> Result<XmlDoc, XmlError> {
-    let mut gate = StopGate {
-        inner: sax,
-        stopped: false,
-    };
+    let mut gate = StopGate::new(sax);
     let cfg = ParseCfg {
         settings: *settings,
         sax_stop: true,
@@ -526,6 +440,10 @@ pub struct XmlPushParserCtxt {
     max_ampl: u32,
     /// The nesting cap, see [`xml_ctxt_set_max_depth`].
     max_depth: i32,
+    /// See [`xml_ctxt_set_max_nodes`].
+    max_nodes: usize,
+    /// See [`xml_ctxt_set_max_attributes`].
+    max_attributes: usize,
     /// How a streamed document's decoder was chosen, and its name, kept from
     /// when the stream started: the bytes that decided it are gone by the
     /// end (#84).
@@ -577,6 +495,8 @@ pub fn xml_create_push_parser_ctxt(
         recovered: None,
         max_ampl: XML_MAX_AMPLIFICATION_DEFAULT,
         max_depth: 0,
+        max_nodes: 0,
+        max_attributes: 0,
         stream_enc: (EncFrom::Declaration, None),
         prolog_tried: 0,
         length_hint: None,
@@ -655,6 +575,20 @@ pub fn xml_ctxt_set_max_depth(ctxt: &mut XmlPushParserCtxt, max_depth: i32) {
     ctxt.max_depth = max_depth;
 }
 
+/// The most nodes a push parse may build, as [`ParseSettings::max_nodes`]
+/// sets it for the one-shot parse; `0` (the default) for no cap. It applies
+/// from the next chunk (#110).
+pub fn xml_ctxt_set_max_nodes(ctxt: &mut XmlPushParserCtxt, max_nodes: usize) {
+    ctxt.max_nodes = max_nodes;
+}
+
+/// The most attributes one tag of a push parse may have, as
+/// [`ParseSettings::max_attributes`] sets it for the one-shot parse; `0` (the
+/// default) for no cap. It applies from the next chunk (#110).
+pub fn xml_ctxt_set_max_attributes(ctxt: &mut XmlPushParserCtxt, max_attributes: usize) {
+    ctxt.max_attributes = max_attributes;
+}
+
 /// Tell a push context the length of the whole document in bytes, when the
 /// caller knows it (a file's size, a response's length). Call it before the
 /// first [`xml_parse_chunk`]. Not in libxml2; without it nothing changes.
@@ -709,7 +643,9 @@ fn parse_chunk(
         settings: {
             let mut s = ParseSettings::new()
                 .with_max_amplification(ctxt.max_ampl)
-                .with_max_depth(ctxt.max_depth);
+                .with_max_depth(ctxt.max_depth)
+                .with_max_nodes(ctxt.max_nodes)
+                .with_max_attributes(ctxt.max_attributes);
             s.interrupt = interrupt;
             s
         },
@@ -829,7 +765,8 @@ fn parse_chunk(
     let mut st = ctxt.state.take().expect("state is present past the prolog");
     if hinted {
         let nodes = ctxt.length_hint.take().map_or(0, |h| h.nodes());
-        st.doc.try_reserve_nodes_total(nodes);
+        st.doc
+            .try_reserve_nodes_total(nodes.min(node_reserve_cap(&cfg.settings)));
     }
     let mut open = std::mem::take(&mut st.open);
     let was_closed = st.root_closed;
@@ -882,7 +819,8 @@ fn parse_chunk(
     let total = ctxt.consumed + ctxt.buf.len();
     let mut doc = p.suspend(open, true).doc;
     let mut poll = interrupt.map(InterruptPoll::new);
-    if let Err(e) = apply_dtd_defaults(&mut doc, total, ctxt.options, poll.as_mut()) {
+    let node_cap = cfg.settings.node_cap();
+    if let Err(e) = apply_dtd_defaults(&mut doc, total, ctxt.options, node_cap, poll.as_mut()) {
         return push_fail(ctxt, e, None, true);
     }
     normalize_tokenized_attrs(&mut doc);
@@ -930,7 +868,9 @@ fn fresh_parser<'a>(
             } else if hinted {
                 4
             } else {
-                rusty_xml_core::arena::xml_reserve(input).max(4)
+                rusty_xml_core::arena::xml_reserve(input)
+                    .min(node_reserve_cap(&cfg.settings))
+                    .max(4)
             },
         ),
         stack: Vec::new(),
@@ -940,10 +880,12 @@ fn fresh_parser<'a>(
         recover: (options & XML_PARSE_RECOVER) != 0,
         ampl: Ampl::new(cfg.settings.max_amplification),
         ent_depth: 0,
-        watch: cfg.sax_stop || cfg.settings.interrupt.is_some(),
+        watch: watches(&cfg),
         interrupt: cfg.settings.interrupt.map(InterruptPoll::new),
         interrupted: false,
         depth_cap: xml_depth_cap(&cfg.settings, options),
+        node_cap: cfg.settings.node_cap(),
+        attr_cap: cfg.settings.attribute_cap(),
         scan_hint: None,
         scratch_raw: None,
         scratch_sax: None,
@@ -1503,6 +1445,10 @@ struct Parser<'a> {
     interrupted: bool,
     /// The nesting cap from the settings and `XML_PARSE_HUGE` (#71).
     depth_cap: u32,
+    /// [`ParseSettings::max_nodes`], checked with the interrupt.
+    node_cap: usize,
+    /// [`ParseSettings::max_attributes`].
+    attr_cap: usize,
     /// See [`ScanHint`].
     scan_hint: Option<ScanHint>,
 }
@@ -2138,6 +2084,9 @@ impl<'a> Parser<'a> {
         if self.sax.stop_requested() {
             return Err(self.err(XML_ERR_USER_STOP, "Parser stopped"));
         }
+        if self.doc.len() > self.node_cap {
+            return Err(self.err(XML_ERR_RESOURCE_LIMIT, too_many_nodes(self.node_cap)));
+        }
         if let Some(p) = self.interrupt.as_mut() {
             if p.tick().is_err() {
                 self.interrupted = true;
@@ -2157,6 +2106,32 @@ impl<'a> Parser<'a> {
             return Err(self.err(XML_ERR_USER_STOP, "Parser interrupted"));
         }
         Ok(())
+    }
+
+    /// The attribute count at which the tag being read next takes the cold
+    /// path, [`Parser::attr_gate`]: the next poll or the cap, whichever comes
+    /// first. `usize::MAX` with neither, so an ordinary tag pays one compare.
+    fn next_attr_gate(&self, n: usize) -> usize {
+        let poll = if self.interrupt.is_some() || self.node_cap != usize::MAX {
+            n + ATTR_POLL
+        } else {
+            usize::MAX
+        };
+        poll.min(self.attr_cap)
+    }
+
+    /// `n` attributes of this tag are read and there is another.
+    #[cold]
+    #[inline(never)]
+    fn attr_gate(&mut self, n: usize) -> Result<usize, XmlError> {
+        if n >= self.attr_cap {
+            return Err(self.err(XML_ERR_RESOURCE_LIMIT, too_many_attributes(self.attr_cap)));
+        }
+        if !self.no_tree && self.doc.len().saturating_add(n) > self.node_cap {
+            return Err(self.err(XML_ERR_RESOURCE_LIMIT, too_many_nodes(self.node_cap)));
+        }
+        self.poll_now()?;
+        Ok(self.next_attr_gate(n))
     }
 
     fn ampl_error(&self) -> XmlError {
@@ -2459,10 +2434,13 @@ impl<'a> Parser<'a> {
             recover: self.recover,
             ampl: Ampl::sub(),
             ent_depth: self.ent_depth + 1,
-            watch: false,
+            watch: self.node_cap != usize::MAX,
             interrupt: None,
             interrupted: false,
             depth_cap: self.depth_cap,
+            // What the tree can still take; its nodes are copied into it.
+            node_cap: self.node_cap.saturating_sub(self.doc.len()).max(1),
+            attr_cap: self.attr_cap,
             scan_hint: None,
         };
         // Lent, not cloned: copying the whole DTD for every reference made
@@ -2810,6 +2788,8 @@ impl<'a> Parser<'a> {
         };
         let subset_ns_errors = std::mem::take(&mut dtd.namespace_errors);
         self.doc.namespace_errors.extend(subset_ns_errors);
+        self.sax
+            .internal_subset(&name, public_id.as_deref(), system_id.as_deref());
         dtd.name = Some(name);
         dtd.public_id = public_id;
         dtd.system_id = system_id;
@@ -2850,14 +2830,8 @@ impl<'a> Parser<'a> {
         let mut raw_attrs: Vec<RawAttr<'a>> = self.scratch_raw.take().unwrap_or_default();
         let mut n_raw = 0usize;
         // One tag can be the whole input, so its attributes are polled too
-        // (#109). One compare per attribute, against a bound nothing reaches
-        // when there is no interrupt.
-        let first_poll = if self.interrupt.is_some() {
-            ATTR_POLL
-        } else {
-            usize::MAX
-        };
-        let mut next_poll = first_poll;
+        // (#109) and capped (#110).
+        let mut gate = self.next_attr_gate(0);
         loop {
             let before_ws = self.pos;
             self.skip_s()?;
@@ -2871,9 +2845,8 @@ impl<'a> Parser<'a> {
             if !had_ws {
                 return Err(self.err(XML_ERR_SPACE_REQUIRED, "attributes construct error"));
             }
-            if n_raw == next_poll {
-                self.poll_now()?;
-                next_poll += ATTR_POLL;
+            if n_raw == gate {
+                gate = self.attr_gate(n_raw)?;
             }
             let an = self.parse_qname()?;
             self.skip_s()?;
@@ -3026,11 +2999,10 @@ impl<'a> Parser<'a> {
         // the entries keep their buffers for the next element (#52).
         let mut sax_attrs: Vec<SaxAttr> = self.scratch_sax.take().unwrap_or_default();
         let mut n_sax = 0usize;
-        let mut next_poll = first_poll;
+        let mut gate = self.next_attr_gate(0);
         for raw in &mut raw_attrs[..n_raw] {
-            if n_sax == next_poll {
-                self.poll_now()?;
-                next_poll += ATTR_POLL;
+            if n_sax == gate {
+                gate = self.attr_gate(n_sax)?;
             }
             let (ap, al) = raw.qname.parts();
             let is_ns = match ap {
@@ -3372,10 +3344,12 @@ impl<'a> Parser<'a> {
             recover: (options & XML_PARSE_RECOVER) != 0,
             ampl,
             ent_depth: 0,
-            watch: cfg.sax_stop || cfg.settings.interrupt.is_some(),
+            watch: watches(&cfg),
             interrupt: cfg.settings.interrupt.map(InterruptPoll::new),
             interrupted: false,
             depth_cap: xml_depth_cap(&cfg.settings, options),
+            node_cap: cfg.settings.node_cap(),
+            attr_cap: cfg.settings.attribute_cap(),
             scan_hint: st.scan_hint,
             scratch_raw: None,
             scratch_sax: None,
@@ -3982,7 +3956,9 @@ fn parse_utf8(
                 // so the end of the parse has nothing to shrink (#80).
                 1
             } else {
-                rusty_xml_core::arena::xml_reserve(buffer).max(4)
+                rusty_xml_core::arena::xml_reserve(buffer)
+                    .min(node_reserve_cap(&cfg.settings))
+                    .max(4)
             },
         ),
         stack,
@@ -3992,10 +3968,12 @@ fn parse_utf8(
         recover: (options & XML_PARSE_RECOVER) != 0,
         ampl: Ampl::new(cfg.settings.max_amplification),
         ent_depth: 0,
-        watch: cfg.sax_stop || cfg.settings.interrupt.is_some(),
+        watch: watches(&cfg),
         interrupt: cfg.settings.interrupt.map(InterruptPoll::new),
         interrupted: false,
         depth_cap: xml_depth_cap(&cfg.settings, options),
+        node_cap: cfg.settings.node_cap(),
+        attr_cap: cfg.settings.attribute_cap(),
         scan_hint: None,
         scratch_raw: Some(relifetime(raw)),
         scratch_sax: Some(sax_pool),
@@ -4008,7 +3986,13 @@ fn parse_utf8(
     *pools = p.take_pools();
     match result {
         Ok(()) => {
-            apply_dtd_defaults(&mut p.doc, buffer.len(), options, p.interrupt.as_mut())?;
+            apply_dtd_defaults(
+                &mut p.doc,
+                buffer.len(),
+                options,
+                p.node_cap,
+                p.interrupt.as_mut(),
+            )?;
             normalize_tokenized_attrs(&mut p.doc);
             settle_encoding(&mut p.doc, enc, p.sax);
             // The arena was reserved from the markup; give back what it overshot.
@@ -4045,6 +4029,7 @@ fn apply_dtd_defaults(
     doc: &mut XmlDoc,
     input_len: usize,
     options: i32,
+    node_cap: usize,
     mut poll: Option<&mut InterruptPoll<'_>>,
 ) -> Result<(), XmlError> {
     // Completing attributes from ATTLIST defaults is opt-in, as it is in C:
@@ -4139,6 +4124,14 @@ fn apply_dtd_defaults(
                     ));
                 }
                 budget -= 1;
+                if doc.len() >= node_cap {
+                    return Err(XmlError::new(
+                        XML_ERR_RESOURCE_LIMIT,
+                        too_many_nodes(node_cap),
+                        0,
+                        0,
+                    ));
+                }
                 doc.add_attr(id, aname, None, v);
             }
         }

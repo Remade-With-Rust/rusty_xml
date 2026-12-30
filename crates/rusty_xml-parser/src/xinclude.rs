@@ -48,6 +48,16 @@ where
         if replace_include(doc, id, loader, settings)? {
             n += 1;
         }
+        // Each included document is capped by its own parse; this is the
+        // tree they are all copied into (#110).
+        if doc.len() > settings.node_cap() {
+            return Err(XmlError::new(
+                rusty_xml_core::XML_ERR_RESOURCE_LIMIT,
+                rusty_xml_core::too_many_nodes(settings.node_cap()),
+                0,
+                0,
+            ));
+        }
     }
     Ok(n)
 }

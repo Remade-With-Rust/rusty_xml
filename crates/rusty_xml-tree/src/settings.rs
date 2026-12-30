@@ -34,6 +34,21 @@ pub struct ParseSettings<'a> {
     /// - A positive value: that cap.
     /// - A negative value (`-1`): no cap.
     pub max_depth: i32,
+    /// The most nodes a parse may put in its tree, attributes and the document
+    /// node included ([`XmlDoc::len`](crate::XmlDoc::len)); `0` (the default)
+    /// for no cap. Memory per input byte is high (8 MiB of `<a/>` peaks at
+    /// 432 MiB), so a caller parsing untrusted input can bound it here (#110).
+    ///
+    /// Past the cap XML fails with `XML_ERR_RESOURCE_LIMIT` (114). HTML stops,
+    /// keeps the tree built so far and records the error in
+    /// [`XmlDoc::warnings`](crate::XmlDoc::warnings), as at the nesting cap.
+    /// The check runs between tokens, so a tree can pass the cap by the nodes
+    /// of one token. Not used where no tree is built (`XML_PARSE_NO_TREE`).
+    pub max_nodes: usize,
+    /// The most attributes one tag may have, repeats and namespace
+    /// declarations included; `0` (the default) for no cap. Reported as
+    /// [`ParseSettings::max_nodes`] is; HTML drops the tag that passed it.
+    pub max_attributes: usize,
     /// Cooperative cancellation: polled during the call; when it fires the
     /// call fails with its "interrupted" error (`XML_ERR_USER_STOP`, 111, for
     /// the parsers), even under `XML_PARSE_RECOVER`.
@@ -45,6 +60,8 @@ impl Default for ParseSettings<'_> {
         Self {
             max_amplification: PARSE_MAX_AMPLIFICATION_DEFAULT,
             max_depth: 0,
+            max_nodes: 0,
+            max_attributes: 0,
             interrupt: None,
         }
     }
@@ -55,6 +72,8 @@ impl std::fmt::Debug for ParseSettings<'_> {
         f.debug_struct("ParseSettings")
             .field("max_amplification", &self.max_amplification)
             .field("max_depth", &self.max_depth)
+            .field("max_nodes", &self.max_nodes)
+            .field("max_attributes", &self.max_attributes)
             .field("interrupt", &self.interrupt.is_some())
             .finish()
     }
@@ -80,6 +99,18 @@ impl<'a> ParseSettings<'a> {
         self
     }
 
+    /// Sets the most nodes a parse may build; `0` for no cap.
+    pub fn with_max_nodes(mut self, max_nodes: usize) -> Self {
+        self.max_nodes = max_nodes;
+        self
+    }
+
+    /// Sets the most attributes one tag may have; `0` for no cap.
+    pub fn with_max_attributes(mut self, max_attributes: usize) -> Self {
+        self.max_attributes = max_attributes;
+        self
+    }
+
     /// Sets the interrupt the call polls.
     pub fn with_interrupt(mut self, interrupt: &'a dyn Interrupt) -> Self {
         self.interrupt = Some(interrupt);
@@ -95,6 +126,22 @@ impl<'a> ParseSettings<'a> {
             0 => default,
             d if d < 0 => usize::MAX,
             d => d as usize,
+        }
+    }
+
+    /// [`ParseSettings::max_nodes`] as a bound: `usize::MAX` for no cap.
+    pub fn node_cap(&self) -> usize {
+        match self.max_nodes {
+            0 => usize::MAX,
+            n => n,
+        }
+    }
+
+    /// [`ParseSettings::max_attributes`] as a bound: `usize::MAX` for no cap.
+    pub fn attribute_cap(&self) -> usize {
+        match self.max_attributes {
+            0 => usize::MAX,
+            n => n,
         }
     }
 

@@ -20,12 +20,13 @@
 
 use std::borrow::Cow;
 
-use rusty_xml_tree::{Interrupt, InterruptPoll, NodeId, NodeKind, ParseSettings, XmlDoc};
+use rusty_xml_tree::{InterruptPoll, NodeId, NodeKind, ParseSettings, XmlDoc};
 
 use crate::html_entities::{decode_html, Nul};
 use crate::html_tags::{self as tags, Tag, BODY, HEAD, HTML, P, UNKNOWN};
 use rusty_xml_core::attr_dup::{WideSeen, ATTR_SCAN_MAX};
 use rusty_xml_core::XmlError;
+use rusty_xml_sax::{SaxAttr, SaxHandler, StopGate};
 
 /// libxml2 `htmlParserOption` bits we honour.
 pub const HTML_PARSE_NOIMPLIED: i32 = 1 << 13;
@@ -119,6 +120,77 @@ pub fn html_read_memory(
     html_read(buffer, url, encoding, options, &ParseSettings::new())
 }
 
+/// Parse HTML, delivering SAX events to `sax`: `xml_sax_parse_memory` for
+/// HTML (libxml2's `htmlNewSAXParserCtxt` with a handler of its own, #111).
+///
+/// The events are the tree's, in the order it is built: an implied `html`,
+/// `head` or `body` and an element closed by another's start tag get start and
+/// end events like any other. Script, style and other raw text arrive through
+/// [`SaxHandler::cdata_block`], the doctype through
+/// [`SaxHandler::internal_subset`] (an empty name when it has none). One run of text can arrive in several
+/// [`SaxHandler::characters`] calls.
+///
+/// With `XML_PARSE_NO_TREE` no tree is built: the parser holds the open
+/// elements only, and the returned [`XmlDoc`] has the doctype and the warnings
+/// but no nodes. Without it the tree comes too, as from [`html_read_memory`].
+///
+/// An attribute written without a value has `value_input_off: None`; every
+/// other attribute has `Some`. Its `value` is what the tree holds: empty, or
+/// the attribute's own name for a boolean one (`checked`). The offset is into
+/// the decoded text, after newlines are normalized.
+///
+/// The handler can stop the parse with [`SaxHandler::stop_requested`], as for
+/// XML.
+///
+/// ```
+/// use rusty_xml_html::html_sax_parse_memory;
+/// use rusty_xml_sax::{SaxAttr, SaxHandler};
+///
+/// struct Links(Vec<String>);
+/// impl SaxHandler for Links {
+///     fn start_element_ns(&mut self, name: &str, _: Option<&str>, _: Option<&str>,
+///                         _: &[(Option<String>, String)], attrs: &[SaxAttr], _: i32) {
+///         if name == "a" {
+///             self.0.extend(attrs.iter().filter(|a| a.local == "href").map(|a| a.value.clone()));
+///         }
+///     }
+/// }
+///
+/// let mut links = Links(Vec::new());
+/// let page = b"<p><a href=one>1</a> <a href='two'>2</a>";
+/// html_sax_parse_memory(page, None, rusty_xml_core::XML_PARSE_NO_TREE, &mut links).unwrap();
+/// assert_eq!(links.0, ["one", "two"]);
+/// ```
+pub fn html_sax_parse_memory(
+    buffer: &[u8],
+    encoding: Option<&str>,
+    options: i32,
+    sax: &mut dyn SaxHandler,
+) -> Result<XmlDoc, XmlError> {
+    html_sax_parse_memory_with(buffer, encoding, options, sax, &ParseSettings::new())
+}
+
+/// [`html_sax_parse_memory`] with [`ParseSettings`], used as
+/// [`html_read_memory_with`] uses them. Without a tree there are no nodes to
+/// count, so `max_nodes` is not used under `XML_PARSE_NO_TREE`.
+pub fn html_sax_parse_memory_with(
+    buffer: &[u8],
+    encoding: Option<&str>,
+    options: i32,
+    sax: &mut dyn SaxHandler,
+    settings: &ParseSettings<'_>,
+) -> Result<XmlDoc, XmlError> {
+    let tree = (options & rusty_xml_core::XML_PARSE_NO_TREE) == 0;
+    html_read_into(
+        buffer,
+        encoding,
+        options,
+        settings,
+        Events(StopGate::new(sax)),
+        tree,
+    )
+}
+
 /// [`html_read_memory`] with [`ParseSettings`]: the nesting cap and an
 /// optional interrupt. HTML has no entities, so `max_amplification` is not
 /// used.
@@ -169,6 +241,47 @@ fn html_read(
     settings: &ParseSettings<'_>,
 ) -> Result<XmlDoc, XmlError> {
     let _ = url;
+    html_read_into(buffer, encoding, options, settings, Quiet, true)
+}
+
+/// Where a parse sends events. The parser is compiled once per sink, so the
+/// tree-only parse has no trace of them.
+trait Sink {
+    const ON: bool;
+    fn sax(&mut self) -> &mut dyn SaxHandler;
+}
+
+/// The tree alone.
+struct Quiet;
+
+impl Sink for Quiet {
+    const ON: bool = false;
+    fn sax(&mut self) -> &mut dyn SaxHandler {
+        unreachable!("only called when ON")
+    }
+}
+
+/// The caller's handler, which can stop the parse.
+struct Events<'h>(StopGate<'h>);
+
+impl Sink for Events<'_> {
+    const ON: bool = true;
+    fn sax(&mut self) -> &mut dyn SaxHandler {
+        // The gate's own lifetime is shorter than `'h`; that is all the
+        // parser needs.
+        &mut self.0
+    }
+}
+
+/// The parse behind every entry. `tree`: build it (always so without events).
+fn html_read_into<S: Sink>(
+    buffer: &[u8],
+    encoding: Option<&str>,
+    options: i32,
+    settings: &ParseSettings<'_>,
+    sink: S,
+    tree: bool,
+) -> Result<XmlDoc, XmlError> {
     let interrupt = settings.interrupt;
     if interrupt.is_some_and(|i| i.is_interrupted()) {
         return Err(interrupted());
@@ -197,14 +310,7 @@ fn html_read(
     } else {
         text
     };
-    html_parse_str(
-        &text,
-        options,
-        has_nul,
-        interrupt,
-        html_depth_cap(settings, options),
-        lt,
-    )
+    html_parse_str(&text, options, has_nul, settings, lt, sink, tree)
 }
 
 fn interrupted() -> XmlError {
@@ -303,14 +409,22 @@ fn normalize_newlines(s: Cow<'_, str>) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-fn html_parse_str(
+fn html_parse_str<S: Sink>(
     text: &str,
     options: i32,
     has_nul: bool,
-    interrupt: Option<&dyn Interrupt>,
-    max_depth: usize,
+    settings: &ParseSettings<'_>,
     lt: usize,
+    sink: S,
+    tree: bool,
 ) -> Result<XmlDoc, XmlError> {
+    let interrupt = settings.interrupt;
+    let max_depth = html_depth_cap(settings, options);
+    let node_cap = if tree {
+        settings.node_cap()
+    } else {
+        usize::MAX
+    };
     // Sized from the markup, two nodes per `<` (#49): an element, its
     // attributes and the text after it, against end tags that make none.
     // Real pages run 1.3-2.3 nodes per `<` while their bytes per node vary
@@ -327,13 +441,30 @@ fn html_parse_str(
     // page that just overflowed peaks at 2.4 MiB of commit instead of 5.7.
     let mut doc = XmlDoc::with_node_capacity(
         Some("1.0"),
-        rusty_xml_core::arena::reserve(text.len(), lt, 17, 8).max(4),
+        if tree {
+            // Under a node cap, the cap and room for the token that passes it.
+            rusty_xml_core::arena::reserve(text.len(), lt, 17, 8)
+                .min(node_cap.saturating_add(256))
+                .max(4)
+        } else {
+            4
+        },
     );
     doc.encoding = Some("HTML".into());
     // Mark it as an HTML document so the serializer can tell: C emits the
     // doctype where XML would emit a declaration.
     doc.node_mut(NodeId::DOCUMENT).kind = NodeKind::HtmlDocument;
     let mut p = Parser {
+        sink,
+        tree,
+        free: Vec::new(),
+        value_offs: Vec::new(),
+        sax_attrs: Vec::new(),
+        n_sax: 0,
+        user_stop: false,
+        node_cap,
+        max_attributes: settings.attribute_cap(),
+        attr_room: settings.attribute_cap().min(node_cap),
         src: text,
         b: text.as_bytes(),
         pos: 0,
@@ -346,20 +477,49 @@ fn html_parse_str(
         attrs: Vec::new(),
         has_nul,
         interrupt: interrupt.map(InterruptPoll::new),
-        limit: if interrupt.is_some() {
-            POLL_BYTES.min(text.len())
-        } else {
-            text.len()
-        },
+        limit: 0,
         stopped: false,
         deep: None,
         max_depth,
         deep_at: DEEP.min(max_depth.saturating_add(1)),
         halted: false,
     };
+    p.limit = p.next_limit();
+    if S::ON {
+        p.sink.sax().set_document_locator();
+        p.sink.sax().start_document();
+        p.after_event();
+    }
     p.document();
+    if p.doc.len() > p.node_cap && !p.halted {
+        p.halt_nodes();
+    }
+    if S::ON {
+        if !p.stopped {
+            p.truncate_open(0);
+        }
+        // Stopped or not, as for XML (libxml2's `disableSAX = 2`).
+        p.sink.sax().end_document();
+        if p.user_stop && !p.stopped {
+            return Err(XmlError::new(
+                rusty_xml_core::XML_ERR_USER_STOP,
+                "Parser stopped",
+                0,
+                0,
+            ));
+        }
+    }
     if p.stopped {
         return Err(interrupted());
+    }
+    if S::ON && !tree {
+        // The arena held the open elements; hand back a document without them.
+        let mut doc = XmlDoc::with_node_capacity(Some("1.0"), 1);
+        doc.node_mut(NodeId::DOCUMENT).kind = NodeKind::HtmlDocument;
+        doc.encoding = p.doc.encoding.take();
+        doc.dtd = p.doc.dtd.take();
+        doc.warnings = std::mem::take(&mut p.doc.warnings);
+        p.doc = doc;
     }
     rusty_xml_core::arena::finish(&mut p.doc);
     // Once more at the end: an interrupt that fired during the last token
@@ -466,7 +626,30 @@ impl DeepIndex {
     }
 }
 
-struct Parser<'a> {
+struct Parser<'a, S: Sink> {
+    sink: S,
+    /// Build the tree; read through [`Parser::builds`], constant without
+    /// events.
+    tree: bool,
+    /// Without a tree: element nodes whose elements closed, for the next ones.
+    /// The open elements still need a name each.
+    free: Vec<NodeId>,
+    /// With events: where each of `attrs`' values starts, `None` for one
+    /// written without a value.
+    value_offs: Vec<Option<usize>>,
+    /// The attributes of the start event; `[..n_sax]` are this tag's, the rest
+    /// keep their buffers (#52).
+    sax_attrs: Vec<SaxAttr>,
+    n_sax: usize,
+    /// The handler asked to stop.
+    user_stop: bool,
+    /// [`ParseSettings::max_nodes`]; `usize::MAX` for none.
+    node_cap: usize,
+    /// [`ParseSettings::max_attributes`]; `usize::MAX` for none.
+    max_attributes: usize,
+    /// The most attributes the next tag may have: `max_attributes`, or what
+    /// `node_cap` had left at the last poll.
+    attr_room: usize,
     src: &'a str,
     b: &'a [u8],
     pos: usize,
@@ -506,7 +689,36 @@ struct Parser<'a> {
     halted: bool,
 }
 
-impl<'a> Parser<'a> {
+impl<'a, S: Sink> Parser<'a, S> {
+    #[inline(always)]
+    fn builds(&self) -> bool {
+        !S::ON || self.tree
+    }
+
+    /// After a callback: a handler that asked to stop ends the content loop
+    /// at the next token, and the gate keeps every event from it until then.
+    fn after_event(&mut self) {
+        if self.sink.sax().stop_requested() {
+            self.user_stop = true;
+            self.limit = 0;
+        }
+    }
+
+    /// Where the content loop next stops to poll. A byte of markup makes at
+    /// most one node per two bytes, so under a node cap the distance is what
+    /// the cap has left: the loop cannot pass the cap unseen by more than one
+    /// token, and nothing is checked per token (#110).
+    fn next_limit(&self) -> usize {
+        let mut step = usize::MAX;
+        if self.interrupt.is_some() {
+            step = POLL_BYTES;
+        }
+        if self.node_cap != usize::MAX {
+            step = step.min(self.node_cap.saturating_sub(self.doc.len()).max(1));
+        }
+        self.pos.saturating_add(step).min(self.b.len())
+    }
+
     /// The NUL policy for a run: none to apply when the input has no NUL.
     #[inline]
     fn nul(&self, want: Nul) -> Nul {
@@ -550,8 +762,15 @@ impl<'a> Parser<'a> {
     #[inline(never)]
     fn poll(&mut self) -> bool {
         // Once it has fired it stays fired, whatever a later poll would say.
-        if self.halted || self.stopped {
+        if self.halted || self.stopped || self.user_stop {
             return true;
+        }
+        if self.node_cap != usize::MAX {
+            if self.doc.len() > self.node_cap {
+                self.halt_nodes();
+                return true;
+            }
+            self.attr_room = self.max_attributes.min(self.node_cap - self.doc.len());
         }
         if let Some(p) = &self.interrupt {
             if p.check().is_err() {
@@ -559,11 +778,7 @@ impl<'a> Parser<'a> {
                 return true;
             }
         }
-        self.limit = if self.interrupt.is_some() {
-            self.pos.saturating_add(POLL_BYTES).min(self.b.len())
-        } else {
-            self.b.len()
-        };
+        self.limit = self.next_limit();
         false
     }
 
@@ -653,9 +868,17 @@ impl<'a> Parser<'a> {
     /// make it current.
     #[inline]
     fn open(&mut self, name: &str, tag: Tag) -> NodeId {
-        let el = self.doc.xml_new_node(None, name);
-        let parent = self.top().map_or(NodeId::DOCUMENT, |o| o.node);
-        self.doc.xml_add_child(parent, el);
+        let el = if self.builds() {
+            let el = self.doc.xml_new_node(None, name);
+            let parent = self.top().map_or(NodeId::DOCUMENT, |o| o.node);
+            self.doc.xml_add_child(parent, el);
+            el
+        } else if let Some(el) = self.free.pop() {
+            self.doc.node_mut(el).name = name.into();
+            el
+        } else {
+            self.doc.alloc(NodeKind::Element, name)
+        };
         if tag == HEAD && self.insert < INSERT_IN_HEAD {
             self.insert = INSERT_IN_HEAD;
         }
@@ -703,6 +926,24 @@ impl<'a> Parser<'a> {
         if self.halted {
             return;
         }
+        self.halt(format!(
+            "Excessive depth in document: {}, use XML_PARSE_HUGE option",
+            self.stack.len()
+        ));
+    }
+
+    /// Past [`ParseSettings::max_nodes`].
+    #[cold]
+    #[inline(never)]
+    fn halt_nodes(&mut self) {
+        self.halt(rusty_xml_core::too_many_nodes(self.node_cap));
+    }
+
+    /// libxml2's `xmlHaltParser` at a resource limit: nothing more is added,
+    /// and the error goes on the tree built so far.
+    #[cold]
+    #[inline(never)]
+    fn halt(&mut self, message: String) {
         self.halted = true;
         self.deep_at = 0;
         self.limit = 0;
@@ -716,14 +957,15 @@ impl<'a> Parser<'a> {
             + 1;
         let e = XmlError::new(
             rusty_xml_core::XML_ERR_RESOURCE_LIMIT,
-            format!(
-                "Excessive depth in document: {}, use XML_PARSE_HUGE option",
-                self.stack.len()
-            ),
+            message,
             u32::try_from(line).unwrap_or(u32::MAX),
             u32::try_from(col).unwrap_or(u32::MAX),
         );
         rusty_xml_core::record_fatal(&mut self.doc, &e);
+        if S::ON {
+            self.sink.sax().error(&e.message);
+            self.after_event();
+        }
     }
 
     #[inline]
@@ -731,6 +973,15 @@ impl<'a> Parser<'a> {
         if let Some(o) = self.stack.pop() {
             if self.deep.is_some() {
                 self.pop_deep(o);
+            }
+            if S::ON {
+                self.sink
+                    .sax()
+                    .end_element_ns(self.doc.name(o.node), None, None);
+                if !self.tree {
+                    self.free.push(o.node);
+                }
+                self.after_event();
             }
         }
     }
@@ -748,7 +999,7 @@ impl<'a> Parser<'a> {
     }
 
     fn truncate_open(&mut self, at: usize) {
-        if self.deep.is_none() {
+        if self.deep.is_none() && !S::ON {
             self.stack.truncate(at);
             return;
         }
@@ -767,6 +1018,21 @@ impl<'a> Parser<'a> {
 
     fn open_implied(&mut self, tag: Tag) {
         self.open(tags::tag_name(tag), tag);
+        if S::ON {
+            self.n_sax = 0;
+            self.start_event(tags::tag_name(tag));
+        }
+    }
+
+    /// The start event of the element just opened, unless a cap refused it.
+    fn start_event(&mut self, name: &str) {
+        if self.halted {
+            return;
+        }
+        self.sink
+            .sax()
+            .start_element_ns(name, None, None, &[], &self.sax_attrs[..self.n_sax], 0);
+        self.after_event();
     }
 
     /// `htmlAutoClose`. One bit test per open element popped. libxml2's own
@@ -829,6 +1095,17 @@ impl<'a> Parser<'a> {
             return;
         }
         let Some(top) = self.top() else { return };
+        if S::ON {
+            if kind == NodeKind::CData {
+                self.sink.sax().cdata_block(&s);
+            } else {
+                self.sink.sax().characters(&s);
+            }
+            self.after_event();
+            if !self.tree {
+                return;
+            }
+        }
         if let Some(last) = self.doc.last_child(top.node) {
             if self.doc.kind(last) == kind {
                 self.doc.node_mut(last).content.push_str(&s);
@@ -989,6 +1266,9 @@ impl<'a> Parser<'a> {
                 }
                 _ => {}
             }
+            if keep && self.attrs.len() == self.attr_room {
+                return self.refuse_attributes();
+            }
             let name = self.name(true);
             self.skip_blanks();
             let nul = self.nul(Nul::Replace);
@@ -1000,6 +1280,10 @@ impl<'a> Parser<'a> {
             } else {
                 None
             };
+            if S::ON && keep {
+                self.value_offs
+                    .push(value.map(|v| v.as_ptr() as usize - self.src.as_ptr() as usize));
+            }
             if keep {
                 let value = value.map(|raw| decode_html(raw, true, nul));
                 self.attrs.push((name, value));
@@ -1009,12 +1293,23 @@ impl<'a> Parser<'a> {
     }
 
     /// At `limit` inside a tag: is there more to read? Not at the end of the
-    /// input, nor once the interrupt has fired. A halted parser (whose `limit`
-    /// is 0) still reads the tag to its end, as it always has.
+    /// input, nor once the parse is stopped or halted.
     #[cold]
     #[inline(never)]
     fn more_attributes(&mut self) -> bool {
-        self.pos < self.b.len() && (self.halted || !self.poll())
+        self.pos < self.b.len() && !self.poll()
+    }
+
+    /// One attribute too many for this tag: the parse stops here, and the tag
+    /// is dropped with it (#110).
+    #[cold]
+    #[inline(never)]
+    fn refuse_attributes(&mut self) {
+        if self.attr_room == self.max_attributes {
+            self.halt(rusty_xml_core::too_many_attributes(self.max_attributes));
+        } else {
+            self.halt_nodes();
+        }
     }
 
     /// `htmlParseElementInternal` + `htmlParseStartTag`.
@@ -1039,15 +1334,23 @@ impl<'a> Parser<'a> {
             self.depth += 1;
         }
         self.attrs.clear();
+        if S::ON {
+            self.value_offs.clear();
+            self.n_sax = 0;
+        }
         self.attributes(true);
-        if self.pos >= self.b.len() {
-            // A tag cut off by the end of input is dropped.
+        if self.pos >= self.b.len() || self.halted {
+            // A tag cut off by the end of input is dropped, and so is one a
+            // cap stopped at.
             self.attrs.clear();
             return;
         }
         if !discard {
             let el = self.open(&name, tag);
             self.add_attributes(el);
+            if S::ON {
+                self.start_event(&name);
+            }
         }
         let Some(top) = self.top() else { return };
         if self.b[self.pos..].starts_with(b"/>") {
@@ -1083,7 +1386,7 @@ impl<'a> Parser<'a> {
             if attrs[..i].iter().any(|(m, _)| m == n) {
                 continue;
             }
-            self.add_attribute(el, n, v);
+            self.add_attribute(el, i, n, v);
         }
         // Hand the buffer back so its capacity is reused.
         self.attrs = attrs;
@@ -1100,7 +1403,7 @@ impl<'a> Parser<'a> {
         let mut seen = WideSeen::with_capacity(attrs.len());
         for (i, (n, v)) in attrs.iter().enumerate() {
             if !seen.repeats(n.as_ref(), i, |j| attrs[j].0 == *n) {
-                self.add_attribute(el, n, v);
+                self.add_attribute(el, i, n, v);
             }
             if i % ATTR_POLL == ATTR_POLL - 1 && self.interrupt.is_some() && self.poll() {
                 break;
@@ -1111,7 +1414,13 @@ impl<'a> Parser<'a> {
     }
 
     #[inline(always)]
-    fn add_attribute(&mut self, el: NodeId, n: &str, v: &Option<Cow<'a, str>>) {
+    fn add_attribute(&mut self, el: NodeId, i: usize, n: &str, v: &Option<Cow<'a, str>>) {
+        if S::ON {
+            self.add_sax_attr(i, n, v.as_deref());
+            if !self.tree {
+                return;
+            }
+        }
         match v {
             Some(v) => {
                 self.doc.add_attr(el, n, None, v);
@@ -1124,6 +1433,28 @@ impl<'a> Parser<'a> {
                 self.doc.html_bare_attrs.push(id);
             }
         }
+    }
+
+    /// The `i`th attribute read, for the start event, with the value the tree
+    /// gives it.
+    fn add_sax_attr(&mut self, i: usize, n: &str, v: Option<&str>) {
+        if self.n_sax == self.sax_attrs.len() {
+            self.sax_attrs.push(SaxAttr {
+                local: String::new(),
+                prefix: None,
+                uri: None,
+                value: String::new(),
+                value_input_off: None,
+            });
+        }
+        let a = &mut self.sax_attrs[self.n_sax];
+        a.local.clear();
+        a.local.push_str(n);
+        a.value.clear();
+        a.value
+            .push_str(v.unwrap_or(if is_boolean_attr(n) { n } else { "" }));
+        a.value_input_off = self.value_offs[i];
+        self.n_sax += 1;
     }
 
     /// `htmlParseEndTag` + `htmlAutoCloseOnClose`.
@@ -1189,7 +1520,7 @@ impl<'a> Parser<'a> {
                 return;
             }
         }
-        self.stack.truncate(at);
+        self.truncate_open(at);
     }
 
     /// `htmlParseComment`. A real comment ends at `-->` or `--!>`; a bogus one
@@ -1237,9 +1568,16 @@ impl<'a> Parser<'a> {
                 }
             }
         };
+        let body = decode_none(body, self.has_nul);
+        if S::ON {
+            self.sink.sax().comment(&body);
+            self.after_event();
+            if !self.tree {
+                return;
+            }
+        }
         let n = self.doc.alloc(NodeKind::Comment, String::new());
-        self.doc.node_mut(n).content =
-            rusty_xml_tree::CompactString::from(decode_none(body, self.has_nul));
+        self.doc.node_mut(n).content = rusty_xml_tree::CompactString::from(body);
         let parent = self.top().map_or(NodeId::DOCUMENT, |o| o.node);
         self.doc.xml_add_child(parent, n);
     }
@@ -1253,7 +1591,16 @@ impl<'a> Parser<'a> {
         let body = &self.src[start..end.unwrap_or(self.b.len())];
         self.pos = end.map_or(self.b.len(), |e| e + 1);
         if prolog {
-            self.doc.dtd = Some(parse_html_doctype(body));
+            let dtd = parse_html_doctype(body);
+            if S::ON {
+                self.sink.sax().internal_subset(
+                    dtd.name.as_deref().unwrap_or(""),
+                    dtd.public_id.as_deref(),
+                    dtd.system_id.as_deref(),
+                );
+                self.after_event();
+            }
+            self.doc.dtd = Some(dtd);
         }
     }
 }

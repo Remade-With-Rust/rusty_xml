@@ -51,6 +51,23 @@ pub const XML_ERR_ENTITY_LOOP: i32 = 89;
 pub const XML_ERR_MISSING_ENCODING: i32 = 101;
 /// A conditional section keyword is neither INCLUDE nor IGNORE.
 pub const XML_ERR_CONDSEC_INVALID_KEYWORD: i32 = 95;
+/// The message for a tree past [`ParseSettings::max_nodes`], in both parsers.
+///
+/// [`ParseSettings::max_nodes`]: rusty_xml_tree::ParseSettings::max_nodes
+#[doc(hidden)]
+pub fn too_many_nodes(cap: usize) -> String {
+    format!("Too many nodes in document: the limit is {cap}")
+}
+
+/// The message for a tag past [`ParseSettings::max_attributes`], in both
+/// parsers.
+///
+/// [`ParseSettings::max_attributes`]: rusty_xml_tree::ParseSettings::max_attributes
+#[doc(hidden)]
+pub fn too_many_attributes(cap: usize) -> String {
+    format!("Too many attributes on one tag: the limit is {cap}")
+}
+
 /// A SAX handler, `xml_stop_parser` or an [`rusty_xml_tree::Interrupt`] stopped the parse.
 pub const XML_ERR_USER_STOP: i32 = 111;
 /// A resource limit was exceeded, such as the entity amplification factor.

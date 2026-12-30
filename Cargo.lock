@@ -129,6 +129,7 @@ name = "rusty_xml-html"
 version = "0.11.3"
 dependencies = [
  "rusty_xml-core",
+ "rusty_xml-sax",
  "rusty_xml-tree",
 ]
 

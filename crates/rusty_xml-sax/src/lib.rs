@@ -68,6 +68,11 @@ pub trait SaxHandler {
     fn set_document_locator(&mut self) {}
     fn start_document(&mut self) {}
     fn end_document(&mut self) {}
+    /// libxml2's `internalSubset`: the doctype's name and identifiers, before
+    /// the root element. [`SaxRecorder`] does not record it.
+    fn internal_subset(&mut self, name: &str, public_id: Option<&str>, system_id: Option<&str>) {
+        let _ = (name, public_id, system_id);
+    }
     fn start_element_ns(
         &mut self,
         local: &str,
@@ -107,6 +112,115 @@ pub trait SaxHandler {
     /// first. The default never stops.
     fn stop_requested(&self) -> bool {
         false
+    }
+}
+
+/// The wrapper both SAX parses put around the caller's handler: once the handler asks to
+/// stop, no event but `end_document` reaches it, as with libxml2's
+/// `disableSAX = 2` (where `endDocument` is still called).
+#[doc(hidden)]
+pub struct StopGate<'h> {
+    inner: &'h mut dyn SaxHandler,
+    stopped: bool,
+}
+
+impl<'h> StopGate<'h> {
+    pub fn new(inner: &'h mut dyn SaxHandler) -> Self {
+        StopGate {
+            inner,
+            stopped: false,
+        }
+    }
+
+    #[inline]
+    fn after(&mut self) {
+        if self.inner.stop_requested() {
+            self.stopped = true;
+        }
+    }
+}
+
+impl SaxHandler for StopGate<'_> {
+    fn set_document_locator(&mut self) {
+        if !self.stopped {
+            self.inner.set_document_locator();
+            self.after();
+        }
+    }
+    fn start_document(&mut self) {
+        if !self.stopped {
+            self.inner.start_document();
+            self.after();
+        }
+    }
+    fn end_document(&mut self) {
+        self.inner.end_document();
+    }
+    fn internal_subset(&mut self, name: &str, public_id: Option<&str>, system_id: Option<&str>) {
+        if !self.stopped {
+            self.inner.internal_subset(name, public_id, system_id);
+            self.after();
+        }
+    }
+    fn start_element_ns(
+        &mut self,
+        local: &str,
+        prefix: Option<&str>,
+        uri: Option<&str>,
+        namespaces: &[(Option<String>, String)],
+        attributes: &[SaxAttr],
+        nb_defaulted: i32,
+    ) {
+        if !self.stopped {
+            self.inner
+                .start_element_ns(local, prefix, uri, namespaces, attributes, nb_defaulted);
+            self.after();
+        }
+    }
+    fn end_element_ns(&mut self, local: &str, prefix: Option<&str>, uri: Option<&str>) {
+        if !self.stopped {
+            self.inner.end_element_ns(local, prefix, uri);
+            self.after();
+        }
+    }
+    fn characters(&mut self, data: &str) {
+        if !self.stopped {
+            self.inner.characters(data);
+            self.after();
+        }
+    }
+    fn cdata_block(&mut self, data: &str) {
+        if !self.stopped {
+            self.inner.cdata_block(data);
+            self.after();
+        }
+    }
+    fn comment(&mut self, data: &str) {
+        if !self.stopped {
+            self.inner.comment(data);
+            self.after();
+        }
+    }
+    fn processing_instruction(&mut self, target: &str, data: Option<&str>) {
+        if !self.stopped {
+            self.inner.processing_instruction(target, data);
+            self.after();
+        }
+    }
+    fn warning(&mut self, msg: &str) {
+        if !self.stopped {
+            self.inner.warning(msg);
+            self.after();
+        }
+    }
+    fn error(&mut self, msg: &str) {
+        if !self.stopped {
+            self.inner.error(msg);
+            self.after();
+        }
+    }
+    fn stop_requested(&self) -> bool {
+        self.stopped
     }
 }
 

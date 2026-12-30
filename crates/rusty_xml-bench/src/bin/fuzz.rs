@@ -20,9 +20,38 @@
 //! every offset, non-UTF-8 documents handed raw to a UTF-8 parser.
 
 use rusty_xml::{
-    default_parse_options, html_read_memory, xml_create_push_parser_ctxt, xml_parse_chunk,
-    xml_read_memory, xml_save_doc,
+    default_parse_options, html_read_memory, html_sax_parse_memory, xml_create_push_parser_ctxt,
+    xml_parse_chunk, xml_read_memory, xml_save_doc, SaxAttr, SaxHandler, XML_PARSE_NO_TREE,
 };
+
+/// Every HTML event written out, to compare two runs.
+#[derive(Default, PartialEq)]
+struct Events(String);
+impl SaxHandler for Events {
+    fn start_element_ns(
+        &mut self,
+        name: &str,
+        _: Option<&str>,
+        _: Option<&str>,
+        _: &[(Option<String>, String)],
+        attrs: &[SaxAttr],
+        _: i32,
+    ) {
+        self.0.push_str(&format!("<{name} {attrs:?}>"));
+    }
+    fn end_element_ns(&mut self, name: &str, _: Option<&str>, _: Option<&str>) {
+        self.0.push_str(&format!("</{name}>"));
+    }
+    fn characters(&mut self, data: &str) {
+        self.0.push_str(&format!("t{data:?}"));
+    }
+    fn cdata_block(&mut self, data: &str) {
+        self.0.push_str(&format!("r{data:?}"));
+    }
+    fn comment(&mut self, data: &str) {
+        self.0.push_str(&format!("c{data:?}"));
+    }
+}
 
 /// xorshift64*, so a seed reproduces a failure exactly.
 struct Rng(u64);
@@ -277,6 +306,7 @@ fn main() {
     let opts = default_parse_options();
     let recover = opts | rusty_xml::XML_PARSE_RECOVER;
     let (mut parsed, mut stream_bad, mut idem_bad, mut html_bad) = (0u64, 0u64, 0u64, 0u64);
+    let mut events_bad = 0u64;
 
     for i in 0..iters {
         let d = generate(&mut r);
@@ -294,6 +324,23 @@ fn main() {
         // required from the second round trip, not the first.
         if let Ok(h1) = html_read_memory(&d, None, None, 0) {
             let once = xml_save_doc(&h1, 0);
+            // Invariant 5: HTML events do not change the tree, and are the
+            // same without one.
+            let (mut with, mut alone) = (Events::default(), Events::default());
+            let tree = html_sax_parse_memory(&d, None, 0, &mut with);
+            let none = html_sax_parse_memory(&d, None, XML_PARSE_NO_TREE, &mut alone);
+            if with != alone
+                || none.is_err()
+                || !matches!(&tree, Ok(t) if xml_save_doc(t, 0) == once)
+            {
+                events_bad += 1;
+                if events_bad <= 3 {
+                    eprintln!(
+                        "HTML EVENTS DIFFER seed={seed} iter={i}\n  in: {:?}",
+                        String::from_utf8_lossy(&d)
+                    );
+                }
+            }
             if let Ok(h2) = html_read_memory(&once, None, None, 0) {
                 let twice = xml_save_doc(&h2, 0);
                 if let Ok(h3) = html_read_memory(&twice, None, None, 0) {
@@ -356,9 +403,10 @@ fn main() {
 
     println!(
         "{iters} inputs, seed {seed}: {parsed} parsed clean, \
-         {stream_bad} stream divergences, {idem_bad} non-idempotent round trips, \n         {html_bad} HTML round trips unstable after the second pass"
+         {stream_bad} stream divergences, {idem_bad} non-idempotent round trips, \n         {html_bad} HTML round trips unstable after the second pass, \
+         {events_bad} HTML event runs that differ"
     );
-    if stream_bad != 0 || idem_bad != 0 || html_bad != 0 {
+    if stream_bad != 0 || idem_bad != 0 || html_bad != 0 || events_bad != 0 {
         std::process::exit(1);
     }
 }

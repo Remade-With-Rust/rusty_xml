@@ -9,11 +9,13 @@ plumbing lives once; never copy it into one parser.
 
 | job | the one place |
 |---|---|
-| settings for a long call (interrupt, depth cap, amplification) | `rusty_xml-tree` `settings.rs`: `ParseSettings`, `ParseSettings::depth_cap` |
+| settings for a long call (interrupt, depth, node and attribute caps, amplification) | `rusty_xml-tree` `settings.rs`: `ParseSettings`, `ParseSettings::depth_cap` |
 | interrupt polling | `rusty_xml-tree` `interrupt.rs`: `InterruptPoll` (the HTML parser calls it on a byte cadence, the XML parser on ticks) |
 | the "interrupted" error, recording a fatal error on a returned tree | `rusty_xml-core` `error.rs`: `interrupted_error`, `record_fatal` |
 | bytes to UTF-8 (documents, both parsers' declared encodings, external DTDs, XInclude text) | `rusty_xml-core` `encoding.rs`: `decode_input`, `decode_text` |
 | sizing the node arena (one-shot, push, push told its length, HTML) and shrinking it at the end | `rusty_xml-core` `arena.rs` |
+| duplicate attributes on a wide tag | `rusty_xml-core` `attr_dup.rs`: `WideSeen` |
+| a SAX handler that asked to stop | `rusty_xml-sax`: `StopGate` |
 | the option bits both parsers read (`XML_PARSE_*`) | `rusty_xml-core` `options.rs` |
 | walking a tree in document order without recursion | `rusty_xml-tree`: `XmlDoc::walk` |
 
@@ -34,11 +36,12 @@ once.
 
 ## A change on one path is checked on the others
 
-The paths are: the HTML parser, the XML parser, push (`xml_parse_chunk`), SAX
-(`xml_sax_parse_memory`, with and without `XML_PARSE_NO_TREE`), the reader,
-`xml_parse_dtd`, and XInclude. A fix, limit or gate added on one of them is
-checked on the rest: apply it there, or say in the pull request why it does
-not apply. Most past bugs were a fix that reached one copy (#70, #71).
+The paths are: the HTML parser and its events (`html_sax_parse_memory`), the
+XML parser, push (`xml_parse_chunk`), SAX (`xml_sax_parse_memory`, with and
+without `XML_PARSE_NO_TREE`), the reader, `xml_parse_dtd`, and XInclude. A
+fix, limit or gate added on one of them is checked on the rest: apply it
+there, or say in the pull request why it does not apply. Most past bugs were a
+fix that reached one copy (#70, #71).
 
 ## Gates run on every entry point
 

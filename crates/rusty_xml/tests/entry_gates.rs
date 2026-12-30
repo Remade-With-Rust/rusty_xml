@@ -10,12 +10,13 @@
 //! reader, `xml_parse_dtd`, XInclude.
 
 use rusty_xml::{
-    default_parse_options, html_read_memory_with, xml_create_push_parser_ctxt,
-    xml_ctxt_set_max_depth, xml_parse_chunk, xml_parse_chunk_interruptible, xml_parse_dtd,
-    xml_parse_dtd_with, xml_read_memory, xml_read_memory_with, xml_reader_for_memory_with,
-    xml_sax_parse_memory_with, xml_xinclude_process_with, NullSax, ParseSettings, SaxHandler,
-    XmlDoc, XmlError, XmlSaxParser, HTML_PARSE_IGNORE_ENC, XML_ERR_INVALID_ENCODING,
-    XML_ERR_USER_STOP, XML_PARSE_IGNORE_ENC, XML_PARSE_NO_TREE,
+    default_parse_options, html_read_memory_with, html_sax_parse_memory_with,
+    xml_create_push_parser_ctxt, xml_ctxt_set_max_depth, xml_parse_chunk,
+    xml_parse_chunk_interruptible, xml_parse_dtd, xml_parse_dtd_with, xml_read_memory,
+    xml_read_memory_with, xml_reader_for_memory_with, xml_sax_parse_memory_with,
+    xml_xinclude_process_with, NullSax, ParseSettings, SaxHandler, XmlDoc, XmlError, XmlSaxParser,
+    HTML_PARSE_IGNORE_ENC, XML_ERR_INVALID_ENCODING, XML_ERR_USER_STOP, XML_PARSE_IGNORE_ENC,
+    XML_PARSE_NO_TREE,
 };
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -94,6 +95,23 @@ fn push(
     }
 }
 
+/// The HTML entries: tree, events beside the tree, and events alone.
+type HtmlEntry = fn(&[u8], &ParseSettings<'_>) -> Result<XmlDoc, XmlError>;
+
+fn html_entries() -> Vec<(&'static str, HtmlEntry)> {
+    vec![
+        ("html_read_memory_with", |b, s| {
+            html_read_memory_with(b, None, None, 0, s)
+        }),
+        ("html_sax_parse_memory_with", |b, s| {
+            html_sax_parse_memory_with(b, None, 0, &mut NullSax, s)
+        }),
+        ("html_sax_parse_memory_with + NO_TREE", |b, s| {
+            html_sax_parse_memory_with(b, None, XML_PARSE_NO_TREE, &mut NullSax, s)
+        }),
+    ]
+}
+
 fn nested(n: usize) -> Vec<u8> {
     format!("{}{}", "<e>".repeat(n), "</e>".repeat(n)).into_bytes()
 }
@@ -157,18 +175,20 @@ fn gate_depth_cap() {
     );
     assert!(push_capped(6_000, -1).is_ok(), "push: no cap");
     // HTML: libxml2's 256 by default, a custom cap, and none.
-    let html = |n: usize, s: &ParseSettings<'_>| {
-        let d = format!("<html><body>{}x", "<div>".repeat(n));
-        html_read_memory_with(d.as_bytes(), None, None, 0, s).unwrap()
-    };
-    assert!(html(254, &ParseSettings::new()).warnings.is_empty());
-    assert!(!html(255, &ParseSettings::new()).warnings.is_empty());
-    assert!(!html(9, &ParseSettings::new().with_max_depth(10))
-        .warnings
-        .is_empty());
-    assert!(html(1_000, &ParseSettings::new().with_max_depth(-1))
-        .warnings
-        .is_empty());
+    for (_, entry) in html_entries() {
+        let html = |n: usize, s: &ParseSettings<'_>| {
+            let d = format!("<html><body>{}x", "<div>".repeat(n));
+            entry(d.as_bytes(), s).unwrap()
+        };
+        assert!(html(254, &ParseSettings::new()).warnings.is_empty());
+        assert!(!html(255, &ParseSettings::new()).warnings.is_empty());
+        assert!(!html(9, &ParseSettings::new().with_max_depth(10))
+            .warnings
+            .is_empty());
+        assert!(html(1_000, &ParseSettings::new().with_max_depth(-1))
+            .warnings
+            .is_empty());
+    }
 }
 
 // ---- many attributes -----------------------------------------------------
@@ -428,10 +448,11 @@ fn gate_interrupt_during_the_last_token() {
     // Push: the two chunk checks pass, the one at the end does not.
     let (f, _) = fires_on(3);
     assert_eq!(push(small, Some(&f)).unwrap_err().code, XML_ERR_USER_STOP);
-    let (f, _) = fires_on(2);
-    let s = ParseSettings::new().with_interrupt(&f);
-    let e = html_read_memory_with(b"<p a=1>", None, None, 0, &s).unwrap_err();
-    assert_eq!(e.code, XML_ERR_USER_STOP);
+    for (name, entry) in html_entries() {
+        let (f, _) = fires_on(2);
+        let e = entry(b"<p a=1>", &ParseSettings::new().with_interrupt(&f));
+        assert_eq!(e.unwrap_err().code, XML_ERR_USER_STOP, "{name}");
+    }
     let (f, _) = fires_on(2);
     let s = ParseSettings::new().with_interrupt(&f);
     let e = xml_parse_dtd_with(b"<!ENTITY e 'x'>", None, None, &s).unwrap_err();
@@ -453,10 +474,11 @@ fn gate_interrupt_inside_one_tag() {
     }
     for tag in ["p", "/p"] {
         let h = format!("<{tag}{attrs}>");
-        let (f, polls) = fires_on(3);
-        let s = ParseSettings::new().with_interrupt(&f);
-        let e = html_read_memory_with(h.as_bytes(), None, None, 0, &s).unwrap_err();
-        assert_eq!(e.code, XML_ERR_USER_STOP, "<{tag}");
-        assert_eq!(polls.get(), 3, "<{tag}: stopped at once");
+        for (name, entry) in html_entries() {
+            let (f, polls) = fires_on(3);
+            let e = entry(h.as_bytes(), &ParseSettings::new().with_interrupt(&f));
+            assert_eq!(e.unwrap_err().code, XML_ERR_USER_STOP, "{name} <{tag}");
+            assert_eq!(polls.get(), 3, "{name} <{tag}: stopped at once");
+        }
     }
 }

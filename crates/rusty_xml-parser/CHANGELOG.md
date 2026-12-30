@@ -11,19 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- caps on nodes and attributes, and an event interface for HTML (#110, #111)
+- `max_nodes` and `max_attributes` fail the parse with error 114, on every path ([#110](https://github.com/Remade-With-Rust/rusty_xml/issues/110), [#115](https://github.com/Remade-With-Rust/rusty_xml/pull/115)).
+- Push setters `xml_ctxt_set_max_nodes` and `xml_ctxt_set_max_attributes` ([#110](https://github.com/Remade-With-Rust/rusty_xml/issues/110), [#115](https://github.com/Remade-With-Rust/rusty_xml/pull/115)).
+- The doctype is sent to `SaxHandler::internal_subset` ([#111](https://github.com/Remade-With-Rust/rusty_xml/issues/111), [#115](https://github.com/Remade-With-Rust/rusty_xml/pull/115)).
 
 ### Fixed
 
-- *(core)* keep WideSeen::insert for the 0.11.3 parser crates
-- IGNORE_ENC after a restarted scan, six superlinear inputs, late cancels (#113, #112, #109)
+- An interrupt that fires during the last tokens now fails the parse with error 111 instead of returning `Ok`, and long attribute lists are polled ([#109](https://github.com/Remade-With-Rust/rusty_xml/issues/109), [#114](https://github.com/Remade-With-Rust/rusty_xml/pull/114)).
+- Time grew quadratically with colliding expanded names, long content models, tokenized attributes and `ATTLIST` defaults ([#112](https://github.com/Remade-With-Rust/rusty_xml/issues/112), [#114](https://github.com/Remade-With-Rust/rusty_xml/pull/114)).
 
-### Other
+### Performance
 
-- *(parser)* settle the caps once per parse; one table load per name byte
-- faster HTML names, entities and 8-bit decoding; a smaller duplicate index
-- 28,852 active installs
-- 28,705 active installs
+- XML parsing runs 5.1% fewer instructions with a tree and 1.7% fewer through SAX without one ([#116](https://github.com/Remade-With-Rust/rusty_xml/pull/116)).
 
 ## [0.11.3](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-parser-v0.11.2...rusty_xml-parser-v0.11.3) - 2026-12-09
 

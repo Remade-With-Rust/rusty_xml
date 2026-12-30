@@ -11,12 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- caps on nodes and attributes, and an event interface for HTML (#110, #111)
-
-### Other
-
-- 28,852 active installs
-- 28,705 active installs
+- `ParseSettings::max_nodes` and `max_attributes`, off by default, cap what one document or one tag may build ([#110](https://github.com/Remade-With-Rust/rusty_xml/issues/110), [#115](https://github.com/Remade-With-Rust/rusty_xml/pull/115)).
 
 ## [0.11.3](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-tree-v0.11.2...rusty_xml-tree-v0.11.3) - 2026-12-09
 

@@ -387,6 +387,38 @@ fn eightbit_to_utf8(
     Ok(out)
 }
 
+/// `String::from_utf8_lossy`, polling `interrupt` between blocks (#117).
+#[doc(hidden)]
+pub fn utf8_lossy(input: &[u8], interrupt: Option<&dyn Interrupt>) -> Result<String, XmlError> {
+    let mut out = String::with_capacity(input.len());
+    let mut at = 0;
+    while at < input.len() {
+        poll(interrupt)?;
+        let mut end = input.len().min(at + CONVERT_BLOCK);
+        // Not inside a character: back over its continuation bytes, of which
+        // there are at most three. A longer run of them is not a character,
+        // and every byte of it is replaced alone wherever the cut falls.
+        if end < input.len() {
+            let back = input[at..end]
+                .iter()
+                .rev()
+                .take(4)
+                .position(|&b| b & 0xC0 != 0x80);
+            if input[end] & 0xC0 == 0x80 {
+                end -= back.map_or(0, |k| k + 1);
+            }
+        }
+        for chunk in input[at..end].utf8_chunks() {
+            out.push_str(chunk.valid());
+            if !chunk.invalid().is_empty() {
+                out.push('\u{fffd}');
+            }
+        }
+        at = end;
+    }
+    Ok(out)
+}
+
 /// Decode with an ASCII-compatible single-byte encoding: ISO-8859-1 or one of
 /// the 8-bit tables. `None` for every other encoding.
 #[doc(hidden)]
@@ -763,6 +795,31 @@ fn invalid_bytes(b: &[u8], at: usize) -> XmlError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lossy_in_blocks_is_lossy_in_one_pass() {
+        // Every kind of sequence, whole and cut short, at every offset around
+        // a block boundary.
+        for unit in [
+            &b"\xC3\xA9"[..],
+            b"\xE2\x82\xAC",
+            b"\xF0\x9F\x98\x80",
+            b"\xE2\x82",
+            b"\xF0\x9F\x98",
+            b"\x80",
+            b"\xE9",
+            b"a\x80\x80",
+            b"\xF0\x80\x80\x80\x80",
+        ] {
+            for before in CONVERT_BLOCK - 6..CONVERT_BLOCK + 1 {
+                let mut b = vec![b'a'; before];
+                b.extend_from_slice(&unit.repeat(4));
+                b.push(b'z');
+                let want = String::from_utf8_lossy(&b);
+                assert!(utf8_lossy(&b, None).unwrap() == want, "{unit:?} {before}");
+            }
+        }
+    }
 
     #[test]
     fn latin1_converts() {

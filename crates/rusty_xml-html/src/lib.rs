@@ -9,6 +9,7 @@
 mod html;
 mod html_encoding;
 mod html_entities;
+mod html_scan;
 mod html_tags;
 
 pub use html::*;

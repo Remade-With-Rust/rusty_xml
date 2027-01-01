@@ -34,6 +34,19 @@ const MAX_DEPTH_HUGE: u32 = 1_000_000;
 /// Attributes of one tag between two polls of the interrupt (#109).
 const ATTR_POLL: usize = 256;
 
+/// Input bytes of one token (a comment, a CDATA section, a text run, an
+/// attribute value) read between two polls of an interrupt (#117).
+const TOKEN_BLOCK: usize = 16 * 1024;
+
+/// [`Parser::run_cap`] for these settings.
+fn run_cap(s: &ParseSettings<'_>) -> usize {
+    if s.interrupt.is_some() {
+        TOKEN_BLOCK
+    } else {
+        usize::MAX
+    }
+}
+
 const MAX_NAME: usize = 50_000;
 const MAX_TEXT: usize = 10_000_000;
 
@@ -893,6 +906,8 @@ fn fresh_parser<'a>(
         stack: Vec::new(),
         char_buf: String::new(),
         char_buf_from_reference: false,
+        may_join: false,
+        run_cap: run_cap(&cfg.settings),
         no_tree: (options & XML_PARSE_NO_TREE) != 0,
         recover: (options & XML_PARSE_RECOVER) != 0,
         ampl: Ampl::new(cfg.settings.max_amplification),
@@ -1282,6 +1297,8 @@ struct PushState {
     stack: Vec<NodeId>,
     open: Vec<OpenElem>,
     char_buf: String,
+    char_buf_from_reference: bool,
+    may_join: bool,
     line: u32,
     col: u32,
     depth: u32,
@@ -1452,6 +1469,13 @@ struct Parser<'a> {
     /// entity reference. Referenced text is never ignorable whitespace, and
     /// the text itself cannot say so.
     char_buf_from_reference: bool,
+    /// The next text may directly follow a text node: set after anything that
+    /// ends one without markup (a reference, a CDATA section read as text).
+    /// A hint that saves the ordinary text run looking at its sibling (#118).
+    may_join: bool,
+    /// The most bytes one run takes before the loop around it comes back to
+    /// poll: [`TOKEN_BLOCK`] with an interrupt, no bound without (#117).
+    run_cap: usize,
     /// Entity amplification accounting, as libxml2 keeps it.
     ampl: Ampl,
     /// How many entity replacements this parser is nested inside.
@@ -1815,6 +1839,19 @@ impl<'a> Parser<'a> {
         if self.char_buf.is_empty() {
             return Ok(());
         }
+        self.flush_run(parent, false)
+    }
+
+    /// The pending text, as one `characters` call and in the tree.
+    /// `before_reference`: a reference follows it directly.
+    fn flush_run(
+        &mut self,
+        parent: Option<NodeId>,
+        before_reference: bool,
+    ) -> Result<(), XmlError> {
+        if self.char_buf.is_empty() {
+            return Ok(());
+        }
         if self.char_buf.len() > MAX_TEXT && (self.options & XML_PARSE_HUGE) == 0 {
             return Err(self.err(XML_ERR_INVALID_CHAR, "Text too long"));
         }
@@ -1825,15 +1862,16 @@ impl<'a> Parser<'a> {
                 .all(|c| crate::chvalid::xml_is_blank(c as u32));
         if !skip_blank {
             self.sax.characters(&self.char_buf);
-            if let Some(p) = parent.filter(|_| !self.no_tree) {
-                let t = self.doc.alloc_unnamed(NodeKind::Text);
+        }
+        if let Some(p) = parent.filter(|_| !self.no_tree) {
+            if self.may_join || skip_blank {
+                let keep = !skip_blank || before_reference || self.char_buf_from_reference;
+                self.join_text(p, keep)?;
+            } else {
                 // Moved, not copied: the buffer is cleared immediately after,
                 // so the clone was a pure allocation plus memcpy per text node.
-                self.doc.node_mut(t).content = take_text(&mut self.char_buf);
-                self.doc.xml_add_child(p, t);
-                if self.char_buf_from_reference {
-                    self.doc.reference_text.insert(t);
-                }
+                let text = take_text(&mut self.char_buf);
+                self.new_text(p, text);
             }
         }
         self.char_buf.clear();
@@ -1841,10 +1879,123 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    /// A text node of its own, at the end of `parent`.
+    #[inline(always)]
+    fn new_text(&mut self, parent: NodeId, text: rusty_xml_tree::CompactString) {
+        let t = self.doc.alloc_unnamed(NodeKind::Text);
+        self.doc.node_mut(t).content = text;
+        self.doc.xml_add_child(parent, t);
+        if self.char_buf_from_reference {
+            self.doc.reference_text.insert(t);
+        }
+    }
+
+    /// `char_buf` into the tree where it may follow a text node, which it then
+    /// extends: adjacent character data is one node, as `xmlSAX2Text` has it,
+    /// and the text limit is on the whole of it (#118).
+    ///
+    /// Without `keep` it is a blank run that `XML_PARSE_NOBLANKS` drops as
+    /// indentation, unless it turns out to extend other text. Blanks that came
+    /// by a reference or stand before one are kept: `&amp; &amp;` is `& &`.
+    #[cold]
+    #[inline(never)]
+    fn join_text(&mut self, parent: NodeId, keep: bool) -> Result<(), XmlError> {
+        self.may_join = false;
+        let last = self
+            .doc
+            .last_child(parent)
+            .filter(|&l| self.doc.kind(l) == NodeKind::Text);
+        let Some(last) = last else {
+            if keep {
+                let text = take_text(&mut self.char_buf);
+                self.new_text(parent, text);
+            }
+            return Ok(());
+        };
+        let len = self.doc.node(last).content.len() + self.char_buf.len();
+        if len > MAX_TEXT && (self.options & XML_PARSE_HUGE) == 0 {
+            return Err(self.err(XML_ERR_INVALID_CHAR, "Text too long"));
+        }
+        self.doc.node_mut(last).content.push_str(&self.char_buf);
+        if self.char_buf_from_reference {
+            self.doc.reference_text.insert(last);
+        }
+        Ok(())
+    }
+
+    /// The position at which a loop inside one token polls next; never without
+    /// an interrupt.
+    #[inline]
+    fn next_poll(&self) -> usize {
+        self.pos.saturating_add(self.run_cap)
+    }
+
+    /// Take the characters at the cursor into `out`, up to `stop` (an ASCII
+    /// byte) or the end of input. Plain ASCII is taken a run at once; a line
+    /// end, a control or a non-ASCII character is read on its own and checked,
+    /// `bad` being the error for one XML does not allow. Polls at `next`,
+    /// which it moves on.
+    fn take_chars(
+        &mut self,
+        stop: u8,
+        next: &mut usize,
+        bad: &str,
+        out: &mut String,
+    ) -> Result<(), XmlError> {
+        while let Some(&b) = self.input.get(self.pos) {
+            // First, so that a body of nothing but `stop` bytes polls too.
+            if self.pos >= *next {
+                self.poll_now()?;
+                *next = self.next_poll();
+            }
+            if b == stop {
+                break;
+            }
+            if b == 0x09 || (0x20..0x80).contains(&b) {
+                let start = self.pos;
+                let input = &self.input[..self.input.len().min(*next)];
+                let mut i = start + 1;
+                while i < input.len() {
+                    let b = input[i];
+                    if b == stop || !(b == 0x09 || (0x20..0x80).contains(&b)) {
+                        break;
+                    }
+                    i += 1;
+                }
+                // Every byte in the run is ASCII and a legal XML character.
+                if let Some(run) = self.slice_str(start, i) {
+                    if out.is_empty() {
+                        // Most bodies are one run, so this is the exact size.
+                        out.reserve_exact(i - start);
+                    }
+                    out.push_str(run);
+                    self.col += (i - start) as u32;
+                    self.pos = i;
+                    continue;
+                }
+            }
+            let Some(c) = self.bump_char()? else { break };
+            if !xml_is_char(c as u32) {
+                return Err(self.err(XML_ERR_INVALID_CHAR, bad));
+            }
+            out.push(c);
+        }
+        Ok(())
+    }
+
+    /// The `stop` byte of [`Parser::take_chars`], where it closes nothing.
+    fn take_stop(&mut self, out: &mut String) {
+        if let Some(b) = self.bump_byte() {
+            out.push(char::from(b));
+        }
+    }
+
     fn parse_comment(&mut self, parent: Option<NodeId>) -> Result<(), XmlError> {
         // called after seeing "<!--"
         let mut body = String::new();
+        let mut next = self.next_poll();
         loop {
+            self.take_chars(b'-', &mut next, "Invalid character", &mut body)?;
             if self.starts_with(b"-->") {
                 self.pos += 3;
                 self.col += 3;
@@ -1856,11 +2007,7 @@ impl<'a> Parser<'a> {
             if self.starts_with(b"--") {
                 return Err(self.err(XML_ERR_HYPHEN_IN_COMMENT, "Double hyphen in comment"));
             }
-            let c = self.bump_char()?.unwrap();
-            if !xml_is_char(c as u32) {
-                return Err(self.err(XML_ERR_INVALID_CHAR, "Invalid character"));
-            }
-            body.push(c);
+            self.take_stop(&mut body);
         }
         self.sax.comment(&body);
         if let Some(p) = parent.filter(|_| !self.no_tree) {
@@ -1892,7 +2039,11 @@ impl<'a> Parser<'a> {
         {
             self.skip_s()?;
             let mut d = String::new();
+            let mut next = self.next_poll();
             loop {
+                // The character rule applies inside a PI too. A form feed in
+                // one was accepted; C stops at it.
+                self.take_chars(b'?', &mut next, "Invalid character in PI", &mut d)?;
                 if self.starts_with(b"?>") {
                     self.pos += 2;
                     self.col += 2;
@@ -1901,13 +2052,7 @@ impl<'a> Parser<'a> {
                 if self.eof() {
                     return Err(self.err(XML_ERR_PI_NOT_FINISHED, "PI not finished"));
                 }
-                let c = self.bump_char()?.unwrap();
-                // The character rule applies inside a PI too. A form feed in
-                // one was accepted; C stops at it.
-                if !xml_is_char(c as u32) {
-                    return Err(self.err(XML_ERR_INVALID_CHAR, "Invalid character in PI"));
-                }
-                d.push(c);
+                self.take_stop(&mut d);
             }
             Some(d)
         } else {
@@ -2066,7 +2211,11 @@ impl<'a> Parser<'a> {
     fn parse_cdata(&mut self, parent: Option<NodeId>) -> Result<(), XmlError> {
         // after "<![CDATA["
         let mut body = String::new();
+        let mut next = self.next_poll();
         loop {
+            // CDATA is unparsed, not unchecked: the character rule still
+            // applies inside it.
+            self.take_chars(b']', &mut next, "invalid character in CDATA", &mut body)?;
             if self.starts_with(b"]]>") {
                 self.pos += 3;
                 self.col += 3;
@@ -2075,20 +2224,16 @@ impl<'a> Parser<'a> {
             if self.eof() {
                 return Err(self.err(XML_ERR_CDATA_NOT_FINISHED, "CDATA not finished"));
             }
-            let c = self.bump_char()?.unwrap();
-            // CDATA is unparsed, not unchecked: the character rule still
-            // applies inside it.
-            if !xml_is_char(c as u32) {
-                return Err(self.err(XML_ERR_INVALID_CHAR, "invalid character in CDATA"));
-            }
-            body.push(c);
+            self.take_stop(&mut body);
         }
         if (self.options & XML_PARSE_NOCDATA) != 0 {
             self.sax.characters(&body);
             if let Some(p) = parent.filter(|_| !self.no_tree) {
-                let t = self.doc.alloc_unnamed(NodeKind::Text);
-                self.doc.node_mut(t).content = body.into();
-                self.doc.xml_add_child(p, t);
+                // Text like any other, so it joins the text around it.
+                self.char_buf = body;
+                self.join_text(p, true)?;
+                self.char_buf.clear();
+                self.may_join = true;
             }
         } else {
             self.sax.cdata_block(&body);
@@ -2400,6 +2545,22 @@ impl<'a> Parser<'a> {
         self.doc.dtd.as_ref()?.entities.get(name).cloned()
     }
 
+    /// One of the five predefined references at the cursor: its text and the
+    /// length it was written in. A declaration of the name in the DTD changes
+    /// nothing, as in libxml2; read from there, the `<!ENTITY lt "&#38;#60;">`
+    /// the specification recommends made `a="&lt;"` an error.
+    fn predefined_reference(&self) -> Option<(&'static str, usize)> {
+        let rest = self.input.get(self.pos + 1..)?;
+        Some(match rest.first()? {
+            b'a' if rest.starts_with(b"amp;") => ("&", 5),
+            b'a' if rest.starts_with(b"apos;") => ("'", 6),
+            b'l' if rest.starts_with(b"lt;") => ("<", 4),
+            b'g' if rest.starts_with(b"gt;") => (">", 4),
+            b'q' if rest.starts_with(b"quot;") => ("\"", 6),
+            _ => return None,
+        })
+    }
+
     /// Step over `&name;` without expanding it, charging the expansion the
     /// re-parse will produce.
     fn consume_reference(&mut self) -> Result<(), XmlError> {
@@ -2444,6 +2605,8 @@ impl<'a> Parser<'a> {
             stack: Vec::new(),
             char_buf: String::new(),
             char_buf_from_reference: false,
+            may_join: false,
+            run_cap: usize::MAX,
             scratch_raw: None,
             scratch_sax: None,
             qname_pool: Vec::new(),
@@ -2477,14 +2640,32 @@ impl<'a> Parser<'a> {
         self.doc.dtd = sub.doc.dtd.take();
         match r {
             Ok(()) => {
-                if let Some(root) = sub.doc.xml_doc_get_root_element() {
-                    self.doc.xml_copy_children_from(&sub.doc, root, parent);
+                let mut sub = sub.doc;
+                if let Some(root) = sub.xml_doc_get_root_element() {
+                    // Text the replacement starts with continues the text
+                    // before the reference, as the text after it continues
+                    // what it ends with.
+                    if let Some(t) = sub.first_child(root) {
+                        if sub.kind(t) == NodeKind::Text {
+                            self.char_buf.push_str(&sub.node(t).content);
+                            self.char_buf_from_reference = sub.reference_text.contains(&t);
+                            sub.xml_unlink_node(t);
+                            self.join_text(parent, true)?;
+                            self.char_buf.clear();
+                            self.char_buf_from_reference = false;
+                        }
+                    }
+                    self.doc.xml_copy_children_from(&sub, root, parent);
                 }
+                self.may_join = true;
                 Ok(())
             }
             Err(e) if e.code == XML_NS_ERR_UNDEFINED_NAMESPACE => {
                 self.char_buf.push_str(repl);
-                self.flush_chars(Some(parent))
+                self.may_join = true;
+                self.flush_chars(Some(parent))?;
+                self.may_join = true;
+                Ok(())
             }
             Err(e) => Err(e),
         }
@@ -2595,14 +2776,20 @@ impl<'a> Parser<'a> {
         self.bump_byte();
         let start = self.pos;
         val.clear();
+        let mut next = self.next_poll();
         loop {
+            if self.pos >= next {
+                self.poll_now()?;
+                next = self.next_poll();
+            }
             // Same run trick as character data: most attribute values are plain
             // ASCII with no reference and no whitespace needing normalisation.
             {
                 let rs = self.pos;
                 let mut i = rs;
-                while i < self.input.len() {
-                    let b = self.input[i];
+                let input = &self.input[..next.min(self.input.len())];
+                while i < input.len() {
+                    let b = input[i];
                     if b == q || b == b'<' || b == b'&' || !(0x20..0x80).contains(&b) {
                         break;
                     }
@@ -2638,6 +2825,12 @@ impl<'a> Parser<'a> {
                 if self.input.get(self.pos + 1) == Some(&b'#') {
                     let c = self.parse_char_ref()?;
                     val.push(c);
+                    continue;
+                }
+                if let Some((text, len)) = self.predefined_reference() {
+                    val.push_str(text);
+                    self.pos += len;
+                    self.col += len as u32;
                     continue;
                 }
                 let raw = self.reference_raw_value();
@@ -2748,26 +2941,35 @@ impl<'a> Parser<'a> {
             let start = self.pos;
             let mut depth = 1i32;
             let mut in_quote: Option<u8> = None;
+            let mut next = self.next_poll();
             while depth > 0 {
+                if self.pos >= next {
+                    self.poll_now()?;
+                    next = self.next_poll();
+                }
                 // A comment's contents are not markup, and an apostrophe in
                 // one is not a quote. `<!--NOTE: XML doesn't specify...-->`
                 // opened a quote that never closed, so the scan swallowed the
                 // rest of the document and reported "Unterminated DOCTYPE" at
                 // the last line.
                 if in_quote.is_none() && self.starts_with(b"<!--") {
-                    match self.input[self.pos..].windows(3).position(|w| w == b"-->") {
-                        Some(off) => {
-                            for _ in 0..off + 3 {
-                                self.bump_byte();
-                            }
-                            continue;
-                        }
-                        None => {
+                    let at = (self.pos, self.line, self.col);
+                    while !self.starts_with(b"-->") {
+                        if self.bump_byte().is_none() {
+                            // Reported where the comment starts.
+                            (self.pos, self.line, self.col) = at;
                             return Err(
                                 self.err(XML_ERR_COMMENT_NOT_FINISHED, "Comment not finished")
                             );
                         }
+                        if self.pos >= next {
+                            self.poll_now()?;
+                            next = self.next_poll();
+                        }
                     }
+                    self.pos += 3;
+                    self.col += 3;
+                    continue;
                 }
                 let b = self
                     .bump_byte()
@@ -3365,7 +3567,9 @@ impl<'a> Parser<'a> {
             doc: st.doc,
             stack: st.stack,
             char_buf: st.char_buf,
-            char_buf_from_reference: false,
+            char_buf_from_reference: st.char_buf_from_reference,
+            may_join: st.may_join,
+            run_cap: run_cap(&cfg.settings),
             no_tree: (options & XML_PARSE_NO_TREE) != 0,
             recover: (options & XML_PARSE_RECOVER) != 0,
             ampl,
@@ -3398,6 +3602,8 @@ impl<'a> Parser<'a> {
             stack: self.stack,
             open,
             char_buf: self.char_buf,
+            char_buf_from_reference: self.char_buf_from_reference,
+            may_join: self.may_join,
             line: self.line,
             col: self.col,
             depth: self.depth,
@@ -3608,15 +3814,28 @@ impl<'a> Parser<'a> {
                 // two character references is silent text corruption. It also
                 // costs a node and an allocation per reference.
                 //
-                // A general entity still gets its own node: its replacement can
-                // contain markup and is not ours to inline here.
+                // A named reference ends the run, so a handler gets its text
+                // in a `characters` call of its own, and its replacement can
+                // contain markup. In the tree the text joins what is around
+                // it all the same (#118).
                 let is_charref = self.input.get(self.pos + 1) == Some(&b'#');
                 if is_charref {
                     let c = self.parse_char_ref()?;
                     self.char_buf.push(c);
                     self.char_buf_from_reference = true;
-                } else {
+                } else if let Some((text, len)) = self.predefined_reference() {
+                    self.flush_run(Some(parent), true)?;
+                    if !self.no_tree {
+                        self.doc.elements_with_entity_refs.insert(parent);
+                    }
+                    self.pos += len;
+                    self.col += len as u32;
+                    self.char_buf.push_str(text);
+                    self.may_join = true;
                     self.flush_chars(Some(parent))?;
+                    self.may_join = true;
+                } else {
+                    self.flush_run(Some(parent), true)?;
                     let raw = self.reference_raw_value();
                     // When the replacement is going to be re-parsed anyway,
                     // expanding it first is both wasted work and wrong: the
@@ -3664,7 +3883,10 @@ impl<'a> Parser<'a> {
                         // read, or by the sub-parse when an entity's
                         // replacement text contains one literally.
                         self.char_buf.push_str(&repl);
-                        self.flush_chars(Some(parent))?;
+                        self.may_join = true;
+                        // Blank or not, it came by a reference.
+                        self.flush_run(Some(parent), true)?;
+                        self.may_join = true;
                     }
                 }
                 continue;
@@ -3678,8 +3900,13 @@ impl<'a> Parser<'a> {
             {
                 let start = self.pos;
                 let mut i = start;
-                while i < self.input.len() {
-                    let b = self.input[i];
+                // Bounded with an interrupt: the top of the loop polls.
+                let input = match self.run_cap {
+                    usize::MAX => self.input,
+                    cap => &self.input[..self.input.len().min(start + cap)],
+                };
+                while i < input.len() {
+                    let b = input[i];
                     let plain = b == 0x09 || (0x20..0x80).contains(&b);
                     if !plain || b == b'<' || b == b'&' || b == b']' {
                         break;
@@ -3692,6 +3919,9 @@ impl<'a> Parser<'a> {
                         self.char_buf.push_str(run);
                         self.col += (i - start) as u32;
                         self.pos = i;
+                        if i - start >= self.run_cap {
+                            self.poll_now()?;
+                        }
                         continue;
                     }
                 }
@@ -3764,8 +3994,8 @@ impl<'a> Parser<'a> {
         if self.starts_with(b"<!DOCTYPE") {
             self.pos += 9;
             self.col += 9;
-            // The internal subset is one linear pass and is not polled;
-            // parse_misc polls right after it.
+            // Polled while its end is looked for, and then per declaration:
+            // one literal in it is read in one pass.
             self.skip_doctype()?;
             self.parse_misc(NodeId::DOCUMENT)?;
         }
@@ -3992,6 +4222,8 @@ fn parse_utf8(
         stack,
         char_buf,
         char_buf_from_reference: false,
+        may_join: false,
+        run_cap: run_cap(&cfg.settings),
         no_tree: (options & XML_PARSE_NO_TREE) != 0,
         recover: (options & XML_PARSE_RECOVER) != 0,
         ampl: Ampl::new(cfg.settings.max_amplification),

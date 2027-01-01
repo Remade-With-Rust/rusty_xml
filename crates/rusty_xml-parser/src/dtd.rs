@@ -234,10 +234,12 @@ fn parse_subset(
     // incomplete, which changes "Entity Declared" from a well-formedness
     // constraint into a validity one.
     dtd.has_parameter_entity_refs = expanded != *resolved
-        || src
-            .chars()
-            .zip(src.chars().skip(1))
-            .any(|(a, b)| a == '%' && crate::chvalid::xml_is_name_start_char(b as u32, false));
+        || src.match_indices('%').any(|(i, _)| {
+            src[i + 1..]
+                .chars()
+                .next()
+                .is_some_and(|c| crate::chvalid::xml_is_name_start_char(c as u32, false))
+        });
     check_entity_graph(&dtd)?;
     Ok(dtd)
 }
@@ -282,6 +284,11 @@ fn expand_pe(
     // the subset tenfold per pass: 639 bytes became 17 MB at six levels, and
     // each further level is another factor of ten. The expansion is charged
     // as libxml2 charges it; xmllint refuses the five-level form.
+    // Without a `%` nothing declares or uses a parameter entity, and the
+    // passes below would copy the subset a character at a time.
+    if !src.contains('%') {
+        return Ok(src.to_string());
+    }
     let mut ampl = PeAmpl {
         expanded: 0,
         consumed: consumed as u64,

@@ -1343,11 +1343,17 @@ impl<'a, S: Sink> Parser<'a, S> {
 
     /// The attribute list of a start or end tag, up to `>`, `/>` or EOF.
     /// End tags parse and discard theirs.
+    #[inline(always)]
     fn attributes(&mut self, keep: bool) {
         self.skip_blanks();
-        if self.peek(0) == Some(b'>') {
-            return;
+        if self.peek(0) != Some(b'>') {
+            self.attribute_list(keep);
         }
+    }
+
+    /// Out of line: a tag without attributes does not pay for this frame.
+    #[inline(never)]
+    fn attribute_list(&mut self, keep: bool) {
         // Bounded like the content loop, by the next poll: one tag can be the
         // whole input (#109). The same one compare per attribute as before.
         while self.pos < self.limit || self.more_attributes() {

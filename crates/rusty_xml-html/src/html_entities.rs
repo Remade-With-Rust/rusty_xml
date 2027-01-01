@@ -2387,6 +2387,10 @@ fn expand(s: &str, at: usize, attr: bool) -> Option<(Repl, usize)> {
     if r.first() == Some(&b'#') {
         return numeric(r);
     }
+    // By far the most common one, without the table.
+    if r.starts_with(b"amp;") {
+        return Some((Repl::Char('&'), 5));
+    }
     if r.len() < 2 || !r[0].is_ascii_alphabetic() {
         return None;
     }
@@ -2465,6 +2469,9 @@ pub(crate) fn decode_html<'s, P: Poll>(
                 last = i;
             } else {
                 i += 1;
+            }
+            if b.get(i) == Some(&b'&') {
+                continue;
             }
             // Dense references (one every few bytes) pay memchr's call and
             // setup on every hop; a short byte scan serves those first, and a

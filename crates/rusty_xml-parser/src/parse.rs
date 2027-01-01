@@ -1933,11 +1933,13 @@ impl<'a> Parser<'a> {
     /// Take the characters at the cursor into `out`, up to `stop` (an ASCII
     /// byte) or the end of input. Plain ASCII is taken a run at once; a line
     /// end, a control or a non-ASCII character is read on its own and checked,
-    /// `bad` being the error for one XML does not allow. Polls at `next`,
+    /// `bad` being the error for one XML does not allow. A `stop` inside a run is
+    /// taken with it unless `second`, its next byte in the closer, follows. Polls at `next`,
     /// which it moves on.
     fn take_chars(
         &mut self,
         stop: u8,
+        second: u8,
         next: &mut usize,
         bad: &str,
         out: &mut String,
@@ -1957,7 +1959,12 @@ impl<'a> Parser<'a> {
                 let mut i = start + 1;
                 while i < input.len() {
                     let b = input[i];
-                    if b == stop || !(b == 0x09 || (0x20..0x80).contains(&b)) {
+                    if b == stop {
+                        // Alone, it is a character like any other.
+                        if input.get(i + 1).is_none_or(|&c| c == second) {
+                            break;
+                        }
+                    } else if !(b == 0x09 || (0x20..0x80).contains(&b)) {
                         break;
                     }
                     i += 1;
@@ -1995,7 +2002,7 @@ impl<'a> Parser<'a> {
         let mut body = String::new();
         let mut next = self.next_poll();
         loop {
-            self.take_chars(b'-', &mut next, "Invalid character", &mut body)?;
+            self.take_chars(b'-', b'-', &mut next, "Invalid character", &mut body)?;
             if self.starts_with(b"-->") {
                 self.pos += 3;
                 self.col += 3;
@@ -2043,7 +2050,7 @@ impl<'a> Parser<'a> {
             loop {
                 // The character rule applies inside a PI too. A form feed in
                 // one was accepted; C stops at it.
-                self.take_chars(b'?', &mut next, "Invalid character in PI", &mut d)?;
+                self.take_chars(b'?', b'>', &mut next, "Invalid character in PI", &mut d)?;
                 if self.starts_with(b"?>") {
                     self.pos += 2;
                     self.col += 2;
@@ -2215,7 +2222,13 @@ impl<'a> Parser<'a> {
         loop {
             // CDATA is unparsed, not unchecked: the character rule still
             // applies inside it.
-            self.take_chars(b']', &mut next, "invalid character in CDATA", &mut body)?;
+            self.take_chars(
+                b']',
+                b']',
+                &mut next,
+                "invalid character in CDATA",
+                &mut body,
+            )?;
             if self.starts_with(b"]]>") {
                 self.pos += 3;
                 self.col += 3;
@@ -2787,13 +2800,21 @@ impl<'a> Parser<'a> {
             {
                 let rs = self.pos;
                 let mut i = rs;
-                let input = &self.input[..next.min(self.input.len())];
-                while i < input.len() {
-                    let b = input[i];
-                    if b == q || b == b'<' || b == b'&' || !(0x20..0x80).contains(&b) {
+                loop {
+                    let input = &self.input[..next.min(self.input.len())];
+                    while i < input.len() {
+                        let b = input[i];
+                        if b == q || b == b'<' || b == b'&' || !(0x20..0x80).contains(&b) {
+                            break;
+                        }
+                        i += 1;
+                    }
+                    if i < next || i == self.input.len() {
                         break;
                     }
-                    i += 1;
+                    // Polled while it is read, then copied once.
+                    self.poll_now()?;
+                    next = i.saturating_add(self.run_cap);
                 }
                 if i > rs {
                     if let Some(run) = self.slice_str(rs, i) {
@@ -3897,30 +3918,41 @@ impl<'a> Parser<'a> {
             // Character data is the bulk of most documents and is almost all
             // ordinary ASCII. Take it in one run: one bounds test and one
             // push_str instead of a decode, two peeks and a push per character.
-            {
+            // A non-ASCII character starts no run.
+            if self.input.get(self.pos).is_some_and(|b| *b < 0x80) {
                 let start = self.pos;
                 let mut i = start;
-                // Bounded with an interrupt: the top of the loop polls.
-                let input = match self.run_cap {
-                    usize::MAX => self.input,
-                    cap => &self.input[..self.input.len().min(start + cap)],
-                };
-                while i < input.len() {
-                    let b = input[i];
-                    let plain = b == 0x09 || (0x20..0x80).contains(&b);
-                    if !plain || b == b'<' || b == b'&' || b == b']' {
+                let mut end = self.input.len().min(start.saturating_add(self.run_cap));
+                loop {
+                    let input = &self.input[..end];
+                    while i < input.len() {
+                        let b = input[i];
+                        let plain = b == 0x09 || (0x20..0x80).contains(&b);
+                        if !plain || b == b'<' || b == b'&' || b == b']' {
+                            break;
+                        }
+                        i += 1;
+                    }
+                    if i < end || end == self.input.len() {
                         break;
                     }
-                    i += 1;
+                    // Polled while it is read, then copied once.
+                    self.poll_now()?;
+                    end = self.input.len().min(end.saturating_add(self.run_cap));
                 }
                 if i > start {
+                    // A line takes its end along. Not a very long one: the
+                    // polls at the top count turns, not bytes.
+                    let line_end = i - start < 4096 && self.input.get(i) == Some(&b'\n');
                     // Every byte in the run is ASCII and a legal XML character.
-                    if let Some(run) = self.slice_str(start, i) {
+                    if let Some(run) = self.slice_str(start, i + usize::from(line_end)) {
                         self.char_buf.push_str(run);
-                        self.col += (i - start) as u32;
-                        self.pos = i;
-                        if i - start >= self.run_cap {
-                            self.poll_now()?;
+                        self.pos = start + run.len();
+                        if line_end {
+                            self.line += 1;
+                            self.col = 1;
+                        } else {
+                            self.col += run.len() as u32;
                         }
                         continue;
                     }

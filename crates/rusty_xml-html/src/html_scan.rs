@@ -102,13 +102,24 @@ pub(crate) fn comment_end<P: Poll>(
 ) -> Result<Option<(usize, usize)>, Interrupted> {
     let b = src.as_bytes();
     let mut at = from;
+    let mut after_pair = false;
     let mut to = block_end::<P>(src, at);
     loop {
-        let Some(k) = src[at..to].find("--") else {
+        // After a pair that closed nothing, the next dash is often the next
+        // pair, and finding one byte costs less to set up than finding two.
+        let near = if after_pair {
+            src[at..to]
+                .find('-')
+                .filter(|k| b.get(at + k + 1) == Some(&b'-'))
+        } else {
+            None
+        };
+        let Some(k) = near.or_else(|| src[at..to].find("--")) else {
             if to == src.len() {
                 return Ok(None);
             }
             p.check()?;
+            after_pair = false;
             // The block may have ended between two dashes.
             at = if b[to - 1] == b'-' { to - 1 } else { to };
             to = block_end::<P>(src, to);
@@ -123,7 +134,10 @@ pub(crate) fn comment_end<P: Poll>(
             Some(b'!') if b.get(after + 1) == Some(&b'>') => {
                 return Ok(Some((after - 2, after + 2)))
             }
-            _ => at = after,
+            _ => {
+                at = after;
+                after_pair = true;
+            }
         }
         if P::ON && at >= to {
             p.check()?;
@@ -203,27 +217,31 @@ pub(crate) fn scan_raw<P: Poll>(
     let b = src.as_bytes();
     let mut m = mode;
     let mut i = from;
-    let mut to = block_end::<P>(src, i);
+    let mut block = &src[..block_end::<P>(src, i)];
     loop {
-        if P::ON && i >= to && to < b.len() {
+        if P::ON && i >= block.len() && block.len() < b.len() {
             p.check()?;
-            to = block_end::<P>(src, i);
+            block = &src[..block_end::<P>(src, i)];
         }
         // Next candidate: '<' always; '-' too in the escape states. memchr
         // between '<'s beat a byte loop by 3.0% parse Ir on real pages (long
         // scripts) and lost 0.2% on short synthetic ones.
-        let found = if m == DATA_SCRIPT_ESC1 || m == DATA_SCRIPT_ESC2 {
-            b[i..to].iter().position(|&c| c == b'<' || c == b'-')
+        let found = if block.as_bytes().get(i) == Some(&b'<') {
+            Some(0)
+        } else if m == DATA_SCRIPT_ESC1 || m == DATA_SCRIPT_ESC2 {
+            block.as_bytes()[i..]
+                .iter()
+                .position(|&c| c == b'<' || c == b'-')
         } else {
-            src[i..to].find('<')
+            block[i..].find('<')
         };
         let Some(k) = found else {
-            if to == b.len() {
-                return Ok((to, false));
+            if block.len() == b.len() {
+                return Ok((b.len(), false));
             }
             p.check()?;
-            i = to;
-            to = block_end::<P>(src, i);
+            i = block.len();
+            block = &src[..block_end::<P>(src, i)];
             continue;
         };
         i += k;

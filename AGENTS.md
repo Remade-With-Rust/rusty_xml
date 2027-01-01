@@ -10,7 +10,7 @@ plumbing lives once; never copy it into one parser.
 | job | the one place |
 |---|---|
 | settings for a long call (interrupt, depth, node and attribute caps, amplification) | `rusty_xml-tree` `settings.rs`: `ParseSettings`, `ParseSettings::depth_cap` |
-| interrupt polling | `rusty_xml-tree` `interrupt.rs`: `InterruptPoll` (the HTML parser calls it on a byte cadence, the XML parser on ticks) |
+| interrupt polling | `rusty_xml-tree` `interrupt.rs`: `InterruptPoll` (the HTML parser calls it on a byte cadence, the XML parser on ticks; inside one token both go by bytes: `html_scan.rs` `Poll`, `parse.rs` `next_poll`) |
 | the "interrupted" error, recording a fatal error on a returned tree | `rusty_xml-core` `error.rs`: `interrupted_error`, `record_fatal` |
 | bytes to UTF-8 (documents, both parsers' declared encodings, external DTDs, XInclude text) | `rusty_xml-core` `encoding.rs`: `decode_input`, `decode_text` |
 | sizing the node arena (one-shot, push, push told its length, HTML) and shrinking it at the end | `rusty_xml-core` `arena.rs` |

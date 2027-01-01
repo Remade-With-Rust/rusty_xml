@@ -158,7 +158,11 @@ What we *do* gate hard, and what those numbers cost nothing:
   depth cap and the amplification limit where a call uses them. A push parse
   takes the interrupt per chunk (`xml_parse_chunk_interruptible`) and its
   limits from the context. An interrupt that fires at any point before the
-  parse returns fails it. A SAX handler can end a parse with `stop_requested`.
+  parse returns fails it. Both parsers poll inside a long token too (text, a
+  comment, an attribute value), at least every 16 KiB; still read in one pass
+  are the check that the input is UTF-8, one name, one run of blanks in a tag,
+  the digits of one character reference and one literal in a DTD. A SAX
+  handler can end a parse with `stop_requested`.
 - A seeded fuzzer (`--bin fuzz`) holds four invariants: no panics, chunked
   parsing equals whole parsing at every chunk size, the XML round trip is a
   fixed point, and the HTML round trip reaches one after a second pass, as

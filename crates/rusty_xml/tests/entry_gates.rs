@@ -459,6 +459,30 @@ fn gate_interrupt_during_the_last_token() {
     assert_eq!(e.code, XML_ERR_USER_STOP);
 }
 
+/// One comment can be the whole input: it is polled inside (#117). Skipped:
+/// `xml_parse_dtd`, which polls between declarations and reads each in one
+/// pass. More tokens, and what a stop leaves, are in `interrupt_tokens.rs`.
+#[test]
+fn gate_interrupt_inside_one_comment() {
+    let x = format!("<r><!--{}--></r>", "- ".repeat(500_000));
+    for (name, entry) in xml_entries() {
+        let (f, polls) = fires_on(30);
+        let e = entry(x.as_bytes(), &ParseSettings::new().with_interrupt(&f));
+        assert_eq!(e.unwrap_err().code, XML_ERR_USER_STOP, "{name}");
+        assert_eq!(polls.get(), 30, "{name}: stopped at once");
+    }
+    for (name, entry) in html_entries() {
+        let (f, polls) = fires_on(30);
+        let e = entry(x.as_bytes(), &ParseSettings::new().with_interrupt(&f));
+        assert_eq!(e.unwrap_err().code, XML_ERR_USER_STOP, "{name}");
+        assert_eq!(polls.get(), 30, "{name}: stopped at once");
+    }
+    // Push reads the comment once it has all of it, then polls inside it.
+    let (f, polls) = fires_on(40);
+    let e = push(x.as_bytes(), Some(&f)).unwrap_err();
+    assert_eq!((e.code, polls.get()), (XML_ERR_USER_STOP, 40));
+}
+
 /// One tag can be the whole input: its attributes are polled (#109). The
 /// interrupt fires on the third poll and is never asked again, so a parse that
 /// only looked at the ends would finish. Skipped: `xml_parse_dtd` (no tags).

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.5](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-parser-v0.11.4...rusty_xml-parser-v0.11.5) - 2027-01-01
+
+### Fixed
+
+- *(parser)* adjacent text is one node; poll inside long tokens (#118, #117)
+
+### Other
+
+- one long token costs no more with an interrupt; dense references, dashes and '<' cost less
+- joined text, polls inside one token; docs say what is polled
+
 ## [0.11.4](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-parser-v0.11.3...rusty_xml-parser-v0.11.4) - 2026-12-30
 
 ### Added

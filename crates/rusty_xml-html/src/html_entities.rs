@@ -2502,37 +2502,46 @@ pub(crate) fn decode_html<'s, P: Poll>(
     // for this when the input has a NUL somewhere).
     let mut out = String::with_capacity(s.len());
     let (mut i, mut last) = (0usize, 0usize);
-    let mut next = BLOCK;
     while i < b.len() {
-        if P::ON && i >= next {
+        let end = if P::ON {
             p.check()?;
-            next = i + BLOCK;
-        }
-        match b[i] {
-            b'&' => {
-                if let Some((rep, used)) = expand(s, i, attr) {
-                    out.push_str(&s[last..i]);
-                    match rep {
-                        Repl::Str(v) => out.push_str(v),
-                        Repl::Char(c) => out.push(c),
+            b.len().min(i + BLOCK)
+        } else {
+            b.len()
+        };
+        while i < end {
+            while i < end && b[i] != b'&' && b[i] != 0 {
+                i += 1;
+            }
+            if i == end {
+                break;
+            }
+            match b[i] {
+                b'&' => {
+                    if let Some((rep, used)) = expand(s, i, attr) {
+                        out.push_str(&s[last..i]);
+                        match rep {
+                            Repl::Str(v) => out.push_str(v),
+                            Repl::Char(c) => out.push(c),
+                        }
+                        i += used;
+                        last = i;
+                        continue;
                     }
-                    i += used;
+                }
+                0 if has_nul => {
+                    out.push_str(&s[last..i]);
+                    if nul == Nul::Replace {
+                        out.push('\u{fffd}');
+                    }
+                    i += 1;
                     last = i;
                     continue;
                 }
+                _ => {}
             }
-            0 if has_nul => {
-                out.push_str(&s[last..i]);
-                if nul == Nul::Replace {
-                    out.push('\u{fffd}');
-                }
-                i += 1;
-                last = i;
-                continue;
-            }
-            _ => {}
+            i += 1;
         }
-        i += 1;
     }
     out.push_str(&s[last..]);
     Ok(std::borrow::Cow::Owned(out))

@@ -166,9 +166,10 @@ pub(crate) fn unquoted_end<P: Poll>(b: &[u8], from: usize, p: &P) -> Result<usiz
     }
 }
 
-/// Raw text keeps references as written; only NUL becomes U+FFFD. Counted
-/// first, so the copy is made once at its size: growing it took twice that
-/// again at the peak.
+/// Raw text keeps references as written; only NUL becomes U+FFFD. A block at a
+/// time with an interrupt or without: short searches cost less than one over
+/// the input. The copy has room for some NULs from the start, because growing
+/// it from nothing took twice its size again at the peak.
 pub(crate) fn decode_none<'s, P: Poll>(
     s: &'s str,
     has_nul: bool,
@@ -177,28 +178,25 @@ pub(crate) fn decode_none<'s, P: Poll>(
     if !has_nul {
         return Ok(Cow::Borrowed(s));
     }
-    let mut nuls = 0;
-    for block in s.as_bytes().chunks(BLOCK) {
-        p.check()?;
-        nuls += block.iter().filter(|&&c| c == 0).count();
-    }
-    if nuls == 0 {
-        return Ok(Cow::Borrowed(s));
-    }
-    let mut out = String::with_capacity(s.len() + 2 * nuls);
-    let mut at = 0;
+    let mut out = String::new();
+    let (mut at, mut last) = (0, 0);
     while at < s.len() {
-        // In blocks with an interrupt or without: the copy is what costs.
         let to = block_end::<InterruptPoll<'_>>(s, at);
-        for (i, part) in s[at..to].split('\0').enumerate() {
-            if i > 0 {
-                out.push('\u{fffd}');
+        for (k, _) in s[at..to].match_indices('\0') {
+            if out.is_empty() {
+                out.reserve_exact(s.len() + s.len() / 8 + 2);
             }
-            out.push_str(part);
+            out.push_str(&s[last..at + k]);
+            out.push('\u{fffd}');
+            last = at + k + 1;
         }
         p.check()?;
         at = to;
     }
+    if last == 0 {
+        return Ok(Cow::Borrowed(s));
+    }
+    out.push_str(&s[last..]);
     Ok(Cow::Owned(out))
 }
 
@@ -325,6 +323,25 @@ mod tests {
                 let got = comment_end(&s, 0, &Never).unwrap();
                 assert_eq!(got, by_every_dash(&s), "{s:?}");
             }
+        }
+    }
+
+    #[test]
+    fn decode_none_is_a_plain_replace() {
+        let fill = "\u{e9}".repeat(BLOCK / 2);
+        for s in [
+            String::new(),
+            "a\0".to_string(),
+            "\0".repeat(3 * BLOCK),
+            format!("{fill}\0{fill}x\0"),
+            format!("x{fill}\0{fill}"),
+            format!("x{fill}{fill}"),
+            format!("\0{fill}{fill}{fill}"),
+            "abc\0\u{20ac}".repeat(BLOCK),
+        ] {
+            let got = decode_none(&s, true, &Never).unwrap();
+            assert_eq!(got, s.replace('\0', "\u{fffd}"));
+            assert_eq!(matches!(got, Cow::Borrowed(_)), !s.contains('\0'));
         }
     }
 }

@@ -11,12 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- *(parser)* adjacent text is one node; poll inside long tokens (#118, #117)
+- Text around a reference is one text node, as in libxml2: `AT&amp;T` was three. 64 MiB of `&amp;` took 2.5 GiB and 13 million nodes, and now takes 24 MiB and one text node. Code that counted or indexed those text nodes sees fewer ([#118](https://github.com/Remade-With-Rust/rusty_xml/issues/118), [#119](https://github.com/Remade-With-Rust/rusty_xml/pull/119)).
+- The text limit applies to the whole node, so a long run of references is refused with `Text too long` unless `XML_PARSE_HUGE` is set ([#118](https://github.com/Remade-With-Rust/rusty_xml/issues/118), [#119](https://github.com/Remade-With-Rust/rusty_xml/pull/119)).
+- `XML_PARSE_NOBLANKS` keeps blanks that came by a reference or stand next to one, and `XML_PARSE_NOCDATA` text joins the text around it ([#118](https://github.com/Remade-With-Rust/rusty_xml/issues/118), [#119](https://github.com/Remade-With-Rust/rusty_xml/pull/119)).
+- The five predefined references are never read from the DTD. A DTD that declares `lt` the recommended way made `a="&lt;"` an error and hid that `<` from a SAX handler with a tree ([#118](https://github.com/Remade-With-Rust/rusty_xml/issues/118), [#119](https://github.com/Remade-With-Rust/rusty_xml/pull/119)).
+- The interrupt is polled inside long comments, processing instructions, CDATA sections, text, attribute values and DTD subsets ([#117](https://github.com/Remade-With-Rust/rusty_xml/issues/117), [#119](https://github.com/Remade-With-Rust/rusty_xml/pull/119)).
 
-### Other
+### Performance
 
-- one long token costs no more with an interrupt; dense references, dashes and '<' cost less
-- joined text, polls inside one token; docs say what is polled
+- XML runs 2.9% fewer instructions with a tree and 3.2% fewer through SAX without one. Long comments and CDATA sections take a quarter of the time ([#119](https://github.com/Remade-With-Rust/rusty_xml/pull/119)).
 
 ## [0.11.4](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-parser-v0.11.3...rusty_xml-parser-v0.11.4) - 2026-12-30
 

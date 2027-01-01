@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
-- joined text, polls inside one token; docs say what is polled
+- Released with the workspace; no changes of its own.
 
 ## [0.11.4](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-xpath-v0.11.3...rusty_xml-xpath-v0.11.4) - 2026-12-30
 

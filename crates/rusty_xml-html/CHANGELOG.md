@@ -9,13 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.11.5](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-html-v0.11.4...rusty_xml-html-v0.11.5) - 2027-01-01
 
-### Other
+### Fixed
 
-- *(html)* NUL replacement costs no more than before, in blocks and at half the peak
-- one long token costs no more with an interrupt; dense references, dashes and '<' cost less
-- *(html)* a tag without attributes skips the attribute list's frame
-- joined text, polls inside one token; docs say what is polled
-- *(html)* poll the interrupt inside a token and in the passes before the parser ([#117](https://github.com/Remade-With-Rust/rusty_xml/pull/117))
+- The interrupt is polled inside long comments, text, raw text and attribute values, and in the passes in front of the parser. 64 MiB inputs that ran up to 1.3 s past a deadline stop within a few ms ([#117](https://github.com/Remade-With-Rust/rusty_xml/issues/117), [#119](https://github.com/Remade-With-Rust/rusty_xml/pull/119)).
+
+### Performance
+
+- HTML runs 3.3% fewer instructions on small pages. Long runs of `&amp;` take a ninth of the time ([#119](https://github.com/Remade-With-Rust/rusty_xml/pull/119)).
+- Slower: an HTML script of several MiB whose only NUL is at its end, by about a fifth ([#119](https://github.com/Remade-With-Rust/rusty_xml/pull/119)).
 
 ## [0.11.4](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-html-v0.11.3...rusty_xml-html-v0.11.4) - 2026-12-30
 

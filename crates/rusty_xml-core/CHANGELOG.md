@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.5](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-core-v0.11.4...rusty_xml-core-v0.11.5) - 2027-01-01
+
+### Fixed
+
+- Invalid UTF-8 is replaced a block at a time, with the interrupt polled in between ([#117](https://github.com/Remade-With-Rust/rusty_xml/issues/117), [#119](https://github.com/Remade-With-Rust/rusty_xml/pull/119)).
+
 ## [0.11.4](https://github.com/Remade-With-Rust/rusty_xml/compare/rusty_xml-core-v0.11.3...rusty_xml-core-v0.11.4) - 2026-12-30
 
 ### Performance

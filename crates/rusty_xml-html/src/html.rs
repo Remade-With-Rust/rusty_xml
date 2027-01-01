@@ -20,9 +20,10 @@
 
 use std::borrow::Cow;
 
-use rusty_xml_tree::{InterruptPoll, NodeId, NodeKind, ParseSettings, XmlDoc};
+use rusty_xml_tree::{Interrupt, InterruptPoll, NodeId, NodeKind, ParseSettings, XmlDoc};
 
 use crate::html_entities::{decode_html, Nul};
+use crate::html_scan::{self as scan, Never};
 use crate::html_tags::{self as tags, Tag, BODY, HEAD, HTML, P, UNKNOWN};
 use rusty_xml_core::attr_dup::{WideSeen, ATTR_SCAN_MAX};
 use rusty_xml_core::XmlError;
@@ -57,8 +58,8 @@ const INSERT_IN_HEAD: u8 = 3;
 const INSERT_IN_BODY: u8 = 10;
 
 /// libxml2's two script-escape states, past `DATA_SCRIPT`.
-const DATA_SCRIPT_ESC1: u8 = 5;
-const DATA_SCRIPT_ESC2: u8 = 6;
+pub(crate) const DATA_SCRIPT_ESC1: u8 = 5;
+pub(crate) const DATA_SCRIPT_ESC2: u8 = 6;
 
 /// libxml2 truncates names to `HTML_PARSER_BUFFER_SIZE` bytes.
 const MAX_NAME: usize = 100;
@@ -99,7 +100,7 @@ static NAME_CLASS: [u8; 256] = {
 
 /// `IS_WS_HTML`.
 #[inline]
-fn is_ws(c: u8) -> bool {
+pub(crate) fn is_ws(c: u8) -> bool {
     matches!(c, b' ' | b'\t' | b'\n' | 0x0c | b'\r')
 }
 
@@ -319,11 +320,20 @@ fn html_read_into<S: Sink>(
         // An XML declaration's `encoding` is never read: libxml2's HTML
         // parser takes a leading `<?xm` as UTF-8 (#84).
         let (bytes, _) = rusty_xml_core::decode_input(buffer, encoding, false, interrupt)?;
-        utf8_cow(bytes)
+        utf8_cow(bytes, interrupt)?
     };
-    let (has_cr, has_nul, lt) = scan_cr_nul(text.as_bytes());
+    let (mut has_cr, mut has_nul, mut lt) = (false, false, 0);
+    for (i, block) in text.as_bytes().chunks(SCAN_BLOCK).enumerate() {
+        if i > 0 && interrupt.is_some_and(|i| i.is_interrupted()) {
+            return Err(interrupted());
+        }
+        let (cr, nul, n) = scan_cr_nul(block);
+        has_cr |= cr;
+        has_nul |= nul;
+        lt += n;
+    }
     let text = if has_cr {
-        normalize_newlines(text)
+        Cow::Owned(normalize_newlines(&text, interrupt)?)
     } else {
         text
     };
@@ -333,6 +343,10 @@ fn html_read_into<S: Sink>(
 fn interrupted() -> XmlError {
     rusty_xml_core::interrupted_error()
 }
+
+/// Input bytes of the scan in front of the parser between two polls. It runs
+/// at memory speed, so the block is larger than one inside a token (#117).
+const SCAN_BLOCK: usize = 256 * 1024;
 
 /// Does the input contain a CR, a NUL, and how many `<`? Fixed 64-byte blocks
 /// with no exit inside, so the compare-and-or loop vectorizes. It replaced a
@@ -389,41 +403,54 @@ pub fn html_read_file(
 
 /// Validate once, borrowing when the bytes are already UTF-8. The fast
 /// validator only falls back to the lossy one when there is something to fix.
-fn utf8_cow(bytes: Cow<'_, [u8]>) -> Cow<'_, str> {
-    match bytes {
+fn utf8_cow<'b>(
+    bytes: Cow<'b, [u8]>,
+    interrupt: Option<&dyn Interrupt>,
+) -> Result<Cow<'b, str>, XmlError> {
+    Ok(match bytes {
         Cow::Borrowed(b) => match std::str::from_utf8(b) {
             Ok(s) => Cow::Borrowed(s),
-            Err(_) => Cow::Owned(String::from_utf8_lossy(b).into_owned()),
+            Err(_) => Cow::Owned(rusty_xml_core::utf8_lossy(b, interrupt)?),
         },
         Cow::Owned(v) => match String::from_utf8(v) {
             Ok(s) => Cow::Owned(s),
-            Err(e) => Cow::Owned(String::from_utf8_lossy(e.as_bytes()).into_owned()),
+            Err(e) => Cow::Owned(rusty_xml_core::utf8_lossy(e.as_bytes(), interrupt)?),
         },
-    }
+    })
 }
 
 /// CRLF and lone CR to LF. libxml2 does this in every tokenizer state that
 /// keeps text (character data, attribute values, comments, raw text); inside a
 /// name a CR is whitespace either way. One pass up front is therefore the same
 /// result. Called only when the input has a CR.
-fn normalize_newlines(s: Cow<'_, str>) -> Cow<'_, str> {
+///
+/// A block at a time, polling `interrupt` in between (#117). Line ends that
+/// follow each other are converted without a new search for each.
+fn normalize_newlines(s: &str, interrupt: Option<&dyn Interrupt>) -> Result<String, XmlError> {
     let b = s.as_bytes();
     let mut out = String::with_capacity(b.len());
-    let mut last = 0;
     let mut i = 0;
-    while let Some(k) = s[i..].find('\r') {
-        let at = i + k;
-        out.push_str(&s[last..at]);
-        out.push('\n');
-        i = if b.get(at + 1) == Some(&b'\n') {
-            at + 2
-        } else {
-            at + 1
-        };
-        last = i;
+    while i < b.len() {
+        if i > 0 && interrupt.is_some_and(|i| i.is_interrupted()) {
+            return Err(interrupted());
+        }
+        let mut to = scan::block_end::<InterruptPoll<'_>>(s, i);
+        // Not between the two bytes of a CRLF.
+        if b[to - 1] == b'\r' && b.get(to) == Some(&b'\n') {
+            to += 1;
+        }
+        while let Some(k) = s[i..to].find('\r') {
+            out.push_str(&s[i..i + k]);
+            i += k;
+            while i < to && b[i] == b'\r' {
+                out.push('\n');
+                i += if b.get(i + 1) == Some(&b'\n') { 2 } else { 1 };
+            }
+        }
+        out.push_str(&s[i..to]);
+        i = to;
     }
-    out.push_str(&s[last..]);
-    Cow::Owned(out)
+    Ok(out)
 }
 
 fn html_parse_str<S: Sink>(
@@ -706,6 +733,21 @@ struct Parser<'a, S: Sink> {
     halted: bool,
 }
 
+/// Run a scan of one token with the parser's interrupt: the plain one without
+/// (#117). `Err` once the interrupt has fired, which the caller answers with
+/// [`Parser::stop_in_token`].
+macro_rules! polled {
+    ($self:ident, |$p:ident| $scan:expr) => {
+        match &$self.interrupt {
+            None => {
+                let $p = &Never;
+                $scan
+            }
+            Some($p) => $scan,
+        }
+    };
+}
+
 impl<'a, S: Sink> Parser<'a, S> {
     #[inline(always)]
     fn builds(&self) -> bool {
@@ -764,13 +806,6 @@ impl<'a, S: Sink> Parser<'a, S> {
             .is_some_and(|k| k.eq_ignore_ascii_case(b"DOCTYPE"))
     }
 
-    /// Find `c` (ASCII) at or after `from`; the slice start is always just past
-    /// an ASCII byte, so it is a char boundary.
-    #[inline]
-    fn find_from(&self, from: usize, c: char) -> Option<usize> {
-        self.src[from..].find(c).map(|k| from + k)
-    }
-
     // ---- document and content (htmlParseDocument, htmlParseContent) ----
 
     /// Poll the interrupt and move `limit` on by [`POLL_BYTES`]; true once
@@ -791,12 +826,23 @@ impl<'a, S: Sink> Parser<'a, S> {
         }
         if let Some(p) = &self.interrupt {
             if p.check().is_err() {
-                self.stopped = true;
+                self.stop_in_token();
                 return true;
             }
         }
         self.limit = self.next_limit();
         false
+    }
+
+    /// The interrupt fired, perhaps part way through a token, which is
+    /// dropped: nothing more is added and no event is sent for it.
+    #[cold]
+    #[inline(never)]
+    fn stop_in_token(&mut self) {
+        self.stopped = true;
+        self.halted = true;
+        self.deep_at = 0;
+        self.limit = 0;
     }
 
     fn document(&mut self) {
@@ -1153,10 +1199,18 @@ impl<'a, S: Sink> Parser<'a, S> {
                 return;
             }
             let rest = if ws > 0 {
-                let (blank, rest) = s.split_at(ws);
-                let rest = rest.to_owned();
-                self.append(Cow::Owned(blank.to_owned()), NodeKind::Text);
-                Cow::Owned(rest)
+                match s {
+                    Cow::Borrowed(s) => {
+                        let (blank, rest) = s.split_at(ws);
+                        self.append(Cow::Borrowed(blank), NodeKind::Text);
+                        Cow::Borrowed(rest)
+                    }
+                    Cow::Owned(mut blank) => {
+                        let rest = blank.split_off(ws);
+                        self.append(Cow::Borrowed(&blank), NodeKind::Text);
+                        Cow::Owned(rest)
+                    }
+                }
             } else {
                 s
             };
@@ -1172,29 +1226,48 @@ impl<'a, S: Sink> Parser<'a, S> {
         let start = self.pos;
         match self.mode {
             0 => {
-                let end = self.find_from(start, '<').unwrap_or(self.b.len());
+                let Ok(end) = polled!(self, |p| scan::find(self.src, start, '<', p)) else {
+                    return self.stop_in_token();
+                };
+                let end = end.unwrap_or(self.b.len());
                 self.pos = end;
                 let raw = &self.src[start..end];
-                let t = decode_html(raw, false, self.nul(Nul::Strip));
+                let nul = self.nul(Nul::Strip);
+                let Ok(t) = polled!(self, |p| decode_html(raw, false, nul, p)) else {
+                    return self.stop_in_token();
+                };
                 self.text(t);
             }
             tags::DATA_PLAINTEXT => {
                 self.pos = self.b.len();
-                let t = decode_none(&self.src[start..], self.has_nul);
+                let raw = &self.src[start..];
+                let Ok(t) = polled!(self, |p| scan::decode_none(raw, self.has_nul, p)) else {
+                    return self.stop_in_token();
+                };
                 self.append(t, NodeKind::CData);
             }
             mode => {
                 let name = self.top_tag().map_or("", tags::tag_name).as_bytes();
-                let (end, complete) = scan_raw(self.src, self.b, start, name, mode);
+                let found = polled!(self, |p| scan::scan_raw(self.src, start, name, mode, p));
+                let Ok((end, complete)) = found else {
+                    return self.stop_in_token();
+                };
                 self.pos = end;
                 if complete {
                     self.mode = 0;
                 }
                 let raw = &self.src[start..end];
                 if mode == tags::DATA_RCDATA {
-                    self.text(decode_html(raw, false, self.nul(Nul::Replace)));
+                    let nul = self.nul(Nul::Replace);
+                    let Ok(t) = polled!(self, |p| decode_html(raw, false, nul, p)) else {
+                        return self.stop_in_token();
+                    };
+                    self.text(t);
                 } else {
-                    self.append(decode_none(raw, self.has_nul), NodeKind::CData);
+                    let Ok(t) = polled!(self, |p| scan::decode_none(raw, self.has_nul, p)) else {
+                        return self.stop_in_token();
+                    };
+                    self.append(t, NodeKind::CData);
                 }
             }
         }
@@ -1249,19 +1322,21 @@ impl<'a, S: Sink> Parser<'a, S> {
         match self.peek(0) {
             Some(q @ (b'"' | b'\'')) => {
                 let from = start + 1;
-                let end = self.find_from(from, q as char);
+                let Ok(end) = polled!(self, |p| scan::find(self.src, from, q as char, p)) else {
+                    self.stop_in_token();
+                    return &self.src[start..start];
+                };
                 let stop = end.unwrap_or(self.b.len());
                 self.pos = end.map_or(stop, |e| e + 1);
                 &self.src[from..stop]
             }
             _ => {
-                let b = self.b;
-                let mut i = start;
-                while i < b.len() && !matches!(b[i], b' ' | b'\t' | b'\n' | 0x0c | b'\r' | b'>') {
-                    i += 1;
-                }
-                self.pos = i;
-                &self.src[start..i]
+                let Ok(end) = polled!(self, |p| scan::unquoted_end(self.b, start, p)) else {
+                    self.stop_in_token();
+                    return &self.src[start..start];
+                };
+                self.pos = end;
+                &self.src[start..end]
             }
         }
     }
@@ -1307,7 +1382,13 @@ impl<'a, S: Sink> Parser<'a, S> {
                     .push(value.map(|v| v.as_ptr() as usize - self.src.as_ptr() as usize));
             }
             if keep {
-                let value = value.map(|raw| decode_html(raw, true, nul));
+                let value = match value {
+                    Some(raw) => match polled!(self, |p| decode_html(raw, true, nul, p)) {
+                        Ok(v) => Some(v),
+                        Err(_) => return self.stop_in_token(),
+                    },
+                    None => None,
+                };
                 self.attrs.push((name, value));
             }
             self.skip_blanks();
@@ -1554,7 +1635,9 @@ impl<'a, S: Sink> Parser<'a, S> {
         let start = self.pos;
         let len = self.b.len();
         let body: &'a str = if bogus {
-            let end = self.find_from(start, '>');
+            let Ok(end) = polled!(self, |p| scan::find(self.src, start, '>', p)) else {
+                return self.stop_in_token();
+            };
             self.pos = end.map_or(len, |e| e + 1);
             &self.src[start..end.unwrap_or(len)]
         } else if self.peek(0) == Some(b'>') {
@@ -1564,33 +1647,27 @@ impl<'a, S: Sink> Parser<'a, S> {
             self.pos += 2;
             ""
         } else {
-            let mut from = start;
-            loop {
-                match self.src[from..].find("--").map(|k| from + k) {
-                    None => {
-                        self.pos = len;
-                        let rest = &self.src[start..];
-                        break rest
-                            .strip_suffix("--!")
-                            .or_else(|| rest.strip_suffix("--"))
-                            .or_else(|| rest.strip_suffix('-'))
-                            .unwrap_or(rest);
-                    }
-                    Some(d) => match self.b.get(d + 2) {
-                        Some(b'>') => {
-                            self.pos = d + 3;
-                            break &self.src[start..d];
-                        }
-                        Some(b'!') if self.b.get(d + 3) == Some(&b'>') => {
-                            self.pos = d + 4;
-                            break &self.src[start..d];
-                        }
-                        _ => from = d + 1,
-                    },
+            let Ok(end) = polled!(self, |p| scan::comment_end(self.src, start, p)) else {
+                return self.stop_in_token();
+            };
+            match end {
+                Some((end, after)) => {
+                    self.pos = after;
+                    &self.src[start..end]
+                }
+                None => {
+                    self.pos = len;
+                    let rest = &self.src[start..];
+                    rest.strip_suffix("--!")
+                        .or_else(|| rest.strip_suffix("--"))
+                        .or_else(|| rest.strip_suffix('-'))
+                        .unwrap_or(rest)
                 }
             }
         };
-        let body = decode_none(body, self.has_nul);
+        let Ok(body) = polled!(self, |p| scan::decode_none(body, self.has_nul, p)) else {
+            return self.stop_in_token();
+        };
         if S::ON {
             self.sink.sax().comment(&body);
             self.after_event();
@@ -1609,7 +1686,9 @@ impl<'a, S: Sink> Parser<'a, S> {
     /// first element it is parsed and dropped.
     fn doctype(&mut self, prolog: bool) {
         let start = self.pos + 9;
-        let end = self.find_from(start, '>');
+        let Ok(end) = polled!(self, |p| scan::find(self.src, start, '>', p)) else {
+            return self.stop_in_token();
+        };
         let body = &self.src[start..end.unwrap_or(self.b.len())];
         self.pos = end.map_or(self.b.len(), |e| e + 1);
         if prolog {
@@ -1624,82 +1703,6 @@ impl<'a, S: Sink> Parser<'a, S> {
             }
             self.doc.dtd = Some(dtd);
         }
-    }
-}
-
-/// Raw text keeps references as written; only NUL becomes U+FFFD.
-fn decode_none(s: &str, has_nul: bool) -> Cow<'_, str> {
-    if has_nul && s.as_bytes().contains(&0) {
-        Cow::Owned(s.replace('\0', "\u{fffd}"))
-    } else {
-        Cow::Borrowed(s)
-    }
-}
-
-/// The extent of RCDATA / RAWTEXT / script data starting at `from`: up to the
-/// `<` of `</name` followed by a blank, `/` or `>` (case-insensitive), or the
-/// end of input. Script data also tracks libxml2's `<!--` escape states, in
-/// which `<script` and `</script` nest. Returns the end and whether the end
-/// tag was found.
-pub(crate) fn scan_raw(src: &str, b: &[u8], from: usize, name: &[u8], mode: u8) -> (usize, bool) {
-    let mut m = mode;
-    let mut i = from;
-    loop {
-        // Next candidate: '<' always; '-' too in the escape states. memchr
-        // between '<'s beat a byte loop by 3.0% parse Ir on real pages (long
-        // scripts) and lost 0.2% on short synthetic ones.
-        let found = if m == DATA_SCRIPT_ESC1 || m == DATA_SCRIPT_ESC2 {
-            b[i..]
-                .iter()
-                .position(|&c| c == b'<' || c == b'-')
-                .map(|k| i + k)
-        } else {
-            src[i..].find('<').map(|k| i + k)
-        };
-        let Some(at) = found else {
-            return (b.len(), false);
-        };
-        i = at;
-        if b[i] == b'-' {
-            if b.get(i + 1) == Some(&b'-') && b.get(i + 2) == Some(&b'>') {
-                m = tags::DATA_SCRIPT;
-            }
-            i += 1;
-            continue;
-        }
-        let mut j = i + 1;
-        if j < b.len() {
-            if m == tags::DATA_SCRIPT && b[j] == b'!' {
-                if b.get(j + 1) == Some(&b'-') && b.get(j + 2) == Some(&b'-') {
-                    m = DATA_SCRIPT_ESC1;
-                }
-            } else {
-                let solidus = b[j] == b'/';
-                if solidus {
-                    j += 1;
-                }
-                if solidus || m == DATA_SCRIPT_ESC1 {
-                    let mut k = 0;
-                    while j < b.len() && k < name.len() && name[k] == (b[j] | 0x20) {
-                        k += 1;
-                        j += 1;
-                    }
-                    if k == name.len() && j < b.len() {
-                        let c = b[j];
-                        if c == b'>' || c == b'/' || is_ws(c) {
-                            if m == DATA_SCRIPT_ESC1 && !solidus {
-                                m = DATA_SCRIPT_ESC2;
-                            } else if m == DATA_SCRIPT_ESC2 {
-                                m = DATA_SCRIPT_ESC1;
-                            } else {
-                                return (i, true);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        i += 1;
     }
 }
 

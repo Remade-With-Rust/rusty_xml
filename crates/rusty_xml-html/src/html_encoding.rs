@@ -29,10 +29,12 @@
 use std::borrow::Cow;
 
 use crate::html_entities::{decode_html, Nul};
+use crate::html_scan::{scan_raw, Never, BLOCK};
 use crate::html_tags as tags;
 use rusty_xml_core::{
-    is_single_byte, single_byte_to_utf8, xml_parse_char_encoding, XmlCharEncoding,
+    is_single_byte, single_byte_to_utf8, utf8_lossy, xml_parse_char_encoding, XmlCharEncoding,
 };
+use rusty_xml_tree::{Interrupt, InterruptPoll, Interrupted};
 
 /// Where and how the input switches away from UTF-8.
 #[derive(Debug, PartialEq, Eq)]
@@ -53,13 +55,15 @@ pub(crate) fn decode<'b>(
     interrupt: Option<&dyn rusty_xml_tree::Interrupt>,
 ) -> Result<Cow<'b, str>, rusty_xml_core::XmlError> {
     let valid = std::str::from_utf8(b).ok();
-    Ok(match decide(b, valid, ignore_meta) {
+    let decision = decide(b, valid, ignore_meta, interrupt)
+        .map_err(|_| rusty_xml_core::interrupted_error())?;
+    Ok(match decision {
         Decision::Utf8 => match valid {
             Some(s) => Cow::Borrowed(s),
-            None => Cow::Owned(String::from_utf8_lossy(b).into_owned()),
+            None => Cow::Owned(utf8_lossy(b, interrupt)?),
         },
         Decision::Switch { at, enc } => {
-            let mut out = String::from_utf8_lossy(&b[..at]).into_owned();
+            let mut out = utf8_lossy(&b[..at], interrupt)?;
             // The conversion polls the interrupt in blocks, as the XML one
             // does (#70).
             let rest = single_byte_to_utf8(&b[at..], enc, interrupt)?
@@ -90,6 +94,9 @@ fn is_ws(c: u8) -> bool {
     matches!(c, b' ' | b'\t' | b'\n' | 0x0c | b'\r')
 }
 
+/// Input bytes searched for `charset` between two polls (#117).
+const CHARSET_BLOCK: usize = 256 * 1024;
+
 /// The first window. A page that declares `<meta charset>` near its top is
 /// decided inside it, so the rest of the input is never scanned.
 const WINDOW: usize = 4096;
@@ -109,16 +116,27 @@ struct Scan<'a> {
     pos: usize,
     /// `HTML_PARSE_IGNORE_ENC`: a `<meta>` decides nothing (#84).
     ignore_meta: bool,
+    interrupt: Option<&'a dyn Interrupt>,
+    /// Where the interrupt is next polled; nowhere without one (#117).
+    next_poll: usize,
 }
 
 /// What a step of the scan found.
 enum Step {
+    /// The interrupt fired.
+    Stopped,
     Continue,
     Done(Decision),
 }
 
 impl<'a> Scan<'a> {
-    fn new(b: &'a [u8], src: Option<&'a str>, at: usize, ignore_meta: bool) -> Self {
+    fn new(
+        b: &'a [u8],
+        src: Option<&'a str>,
+        at: usize,
+        ignore_meta: bool,
+        interrupt: Option<&'a dyn Interrupt>,
+    ) -> Self {
         let hi = next_non_ascii(b, at, at + WINDOW);
         Scan {
             b,
@@ -127,6 +145,20 @@ impl<'a> Scan<'a> {
             ascii: Self::slice(b, src, at, hi),
             pos: at,
             ignore_meta,
+            interrupt,
+            next_poll: match interrupt {
+                Some(_) => at.saturating_add(BLOCK),
+                None => usize::MAX,
+            },
+        }
+    }
+
+    /// Whether the scan, now at `at`, has to stop.
+    #[inline]
+    fn stopped(&mut self, at: usize) -> bool {
+        at >= self.next_poll && {
+            self.next_poll = at.saturating_add(BLOCK);
+            self.interrupt.is_some_and(|i| i.is_interrupted())
         }
     }
 
@@ -163,7 +195,9 @@ impl<'a> Scan<'a> {
     /// Re-anchor the window after a name ran past it.
     fn rescan(&mut self) {
         if self.pos > self.hi() {
-            *self = Scan::new(self.b, self.src, self.pos, self.ignore_meta);
+            let next_poll = self.next_poll;
+            *self = Scan::new(self.b, self.src, self.pos, self.ignore_meta, self.interrupt);
+            self.next_poll = next_poll;
         }
     }
 
@@ -173,7 +207,10 @@ impl<'a> Scan<'a> {
         if at >= self.b.len() {
             Step::Done(Decision::Utf8)
         } else {
-            Step::Done(by_text_search(self.b, at, self.src.is_some()))
+            match by_text_search(self.b, at, self.src.is_some(), self.interrupt) {
+                Ok(d) => Step::Done(d),
+                Err(Interrupted) => Step::Stopped,
+            }
         }
     }
 
@@ -252,19 +289,27 @@ impl<'a> Scan<'a> {
         }
         let mut from = start;
         loop {
+            if self.stopped(from) {
+                return Step::Stopped;
+            }
             let Some(d) = self.find(from, "--") else {
                 return self.ran_out();
             };
-            match b.get(d + 2) {
+            // As `html_scan::comment_end`, a run of dashes at once.
+            let mut after = d + 2;
+            while b.get(after) == Some(&b'-') {
+                after += 1;
+            }
+            match b.get(after) {
                 Some(b'>') => {
-                    self.pos = d + 3;
+                    self.pos = after + 1;
                     return Step::Continue;
                 }
-                Some(b'!') if b.get(d + 3) == Some(&b'>') => {
-                    self.pos = d + 4;
+                Some(b'!') if b.get(after + 1) == Some(&b'>') => {
+                    self.pos = after + 2;
                     return Step::Continue;
                 }
-                _ => from = d + 1,
+                _ => from = after,
             }
         }
     }
@@ -276,6 +321,9 @@ impl<'a> Scan<'a> {
         let b = self.b;
         self.skip_blanks();
         while self.pos < b.len() {
+            if self.stopped(self.pos) {
+                return Err(Step::Stopped);
+            }
             match b[self.pos] {
                 b'>' => break,
                 b'/' => {
@@ -325,7 +373,11 @@ impl<'a> Scan<'a> {
                 if let Some((vs, ve)) = value {
                     let name = String::from_utf8_lossy(&b[ns..ne]).to_ascii_lowercase();
                     let raw = std::str::from_utf8(&b[vs..ve]).expect("ASCII is UTF-8");
-                    out.push((name, decode_html(raw, true, Nul::Replace).into_owned()));
+                    out.push((
+                        name,
+                        decode_html(raw, true, Nul::Replace, &Never)
+                            .map_or_else(|_| raw.to_string(), Cow::into_owned),
+                    ));
                 }
             }
             self.skip_blanks();
@@ -382,13 +434,14 @@ impl<'a> Scan<'a> {
                 loop {
                     self.rescan();
                     let lo = self.lo;
-                    let (end, found) = crate::html::scan_raw(
-                        self.ascii,
-                        self.ascii.as_bytes(),
-                        self.pos - lo,
-                        name,
-                        mode,
-                    );
+                    let from = self.pos - lo;
+                    let found = match self.interrupt {
+                        None => scan_raw(self.ascii, from, name, mode, &Never),
+                        Some(i) => scan_raw(self.ascii, from, name, mode, &InterruptPoll::new(i)),
+                    };
+                    let Ok((end, found)) = found else {
+                        return Step::Stopped;
+                    };
                     if found {
                         self.pos = lo + end;
                         return Step::Continue;
@@ -430,28 +483,48 @@ impl<'a> Scan<'a> {
 /// libxml2's decision for input with no BOM and no `encoding` argument.
 /// `src` is the input as text when it is valid UTF-8; `ignore_meta` is
 /// `HTML_PARSE_IGNORE_ENC`.
-pub(crate) fn decide<'a>(b: &'a [u8], src: Option<&'a str>, ignore_meta: bool) -> Decision {
-    let mut s = Scan::new(b, src, 0, ignore_meta);
+pub(crate) fn decide<'a>(
+    b: &'a [u8],
+    src: Option<&'a str>,
+    ignore_meta: bool,
+    interrupt: Option<&'a dyn Interrupt>,
+) -> Result<Decision, Interrupted> {
+    let mut s = Scan::new(b, src, 0, ignore_meta, interrupt);
     if s.rest_is_ascii() {
-        return Decision::Utf8;
+        return Ok(Decision::Utf8);
     }
     // Every way to another encoding names `charset`: a `charset` attribute,
     // `charset` in a Content-Type `content`, or the `CHARSET=` text search.
     // Valid UTF-8 without it stays UTF-8 whatever the tokens are, so the walk
     // is skipped. (A `content` that spells the word with character references
     // is not seen.)
-    if src.is_some() && !contains_charset(b) {
-        return Decision::Utf8;
+    if src.is_some() {
+        // In blocks that overlap by all but one byte of the word.
+        let mut seen = false;
+        for at in (0..b.len()).step_by(CHARSET_BLOCK) {
+            if at > 0 && interrupt.is_some_and(|i| i.is_interrupted()) {
+                return Err(Interrupted);
+            }
+            let end = b.len().min(at + CHARSET_BLOCK + 6);
+            if contains_charset(&b[at..end]) {
+                seen = true;
+                break;
+            }
+        }
+        if !seen {
+            return Ok(Decision::Utf8);
+        }
     }
     let mut attrs = Vec::new();
     loop {
         if s.rest_is_ascii() {
-            return Decision::Utf8;
+            return Ok(Decision::Utf8);
         }
         let Some(lt) = s.find(s.pos, "<") else {
             // Text runs into a non-ASCII byte, or to the end.
             return match s.ran_out() {
-                Step::Done(d) => d,
+                Step::Done(d) => Ok(d),
+                Step::Stopped => Err(Interrupted),
                 Step::Continue => unreachable!(),
             };
         };
@@ -476,8 +549,13 @@ pub(crate) fn decide<'a>(b: &'a [u8], src: Option<&'a str>, ignore_meta: bool) -
                 Step::Continue
             }
         };
-        if let Step::Done(d) = step {
-            return d;
+        match step {
+            Step::Done(d) => return Ok(d),
+            Step::Stopped => return Err(Interrupted),
+            Step::Continue => {}
+        }
+        if s.stopped(s.pos) {
+            return Err(Interrupted);
         }
     }
 }
@@ -571,21 +649,29 @@ fn parse_content_type(val: &str) -> Option<&str> {
 }
 
 /// `htmlFindEncoding`, then the fallback, for a decision at `at`.
-fn by_text_search(b: &[u8], at: usize, valid: bool) -> Decision {
-    let found = find_ci(b, at, b"http-equiv")
-        .and_then(|i| find_ci(b, i, b"content"))
-        .and_then(|i| find_ci(b, i, b"charset="))
-        .and_then(|i| {
-            let start = i + 8;
-            let mut end = start;
-            while end < b.len()
-                && (b[end].is_ascii_alphanumeric() || matches!(b[end], b'-' | b'_' | b':' | b'/'))
-            {
-                end += 1;
-            }
-            (end > start).then(|| &b[start..end])
-        });
-    match found {
+fn by_text_search(
+    b: &[u8],
+    at: usize,
+    valid: bool,
+    interrupt: Option<&dyn Interrupt>,
+) -> Result<Decision, Interrupted> {
+    let mut found = Some(at);
+    for word in [&b"http-equiv"[..], b"content", b"charset="] {
+        if let Some(i) = found {
+            found = find_ci(b, i, word, interrupt)?;
+        }
+    }
+    let found = found.and_then(|i| {
+        let start = i + 8;
+        let mut end = start;
+        while end < b.len()
+            && (b[end].is_ascii_alphanumeric() || matches!(b[end], b'-' | b'_' | b':' | b'/'))
+        {
+            end += 1;
+        }
+        (end > start).then(|| &b[start..end])
+    });
+    Ok(match found {
         Some(label) => {
             // No HTML mapping here: `iso-8859-1` is Latin-1.
             let enc = xml_parse_char_encoding(std::str::from_utf8(label).unwrap_or(""));
@@ -602,7 +688,7 @@ fn by_text_search(b: &[u8], at: usize, valid: bool) -> Decision {
             at,
             enc: XmlCharEncoding::Windows1252,
         },
-    }
+    })
 }
 
 /// Whether `b` holds `charset` in any ASCII case. Thirty-two positions at a
@@ -632,19 +718,34 @@ fn contains_charset(b: &[u8]) -> bool {
 }
 
 /// ASCII case-insensitive search for lowercase `needle` in `b[from..]`.
-fn find_ci(b: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
+fn find_ci(
+    b: &[u8],
+    from: usize,
+    needle: &[u8],
+    interrupt: Option<&dyn Interrupt>,
+) -> Result<Option<usize>, Interrupted> {
     let first = needle[0];
     let mut i = from;
+    let mut next = from.saturating_add(BLOCK);
     while i + needle.len() <= b.len() {
-        let k = b[i..].iter().position(|&c| c | 0x20 == first)? + i;
+        if i >= next {
+            if interrupt.is_some_and(|i| i.is_interrupted()) {
+                return Err(Interrupted);
+            }
+            next = i + BLOCK;
+        }
+        let Some(k) = b[i..].iter().position(|&c| c | 0x20 == first) else {
+            break;
+        };
+        let k = i + k;
         if b.get(k..k + needle.len())
             .is_some_and(|w| w.eq_ignore_ascii_case(needle))
         {
-            return Some(k);
+            return Ok(Some(k));
         }
         i = k + 1;
     }
-    None
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -653,7 +754,7 @@ mod tests {
     use XmlCharEncoding::{Iso8859_1, Iso8859_2, Windows1252};
 
     fn d(b: &[u8]) -> Decision {
-        decide(b, std::str::from_utf8(b).ok(), false)
+        decide(b, std::str::from_utf8(b).ok(), false, None).unwrap()
     }
 
     #[test]

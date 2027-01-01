@@ -1,0 +1,312 @@
+//! Scans that one token can stretch over the whole input, and the passes in
+//! front of the parser (#117).
+//!
+//! Each is compiled twice: with [`Never`], where it is the plain scan, and
+//! with an [`InterruptPoll`], where it works a [`BLOCK`] at a time and polls
+//! in between. The parser picks one per token, so a parse without an interrupt
+//! runs the code it always did.
+
+use crate::html::{is_ws, DATA_SCRIPT_ESC1, DATA_SCRIPT_ESC2};
+use crate::html_tags as tags;
+use rusty_xml_tree::{InterruptPoll, Interrupted};
+use std::borrow::Cow;
+
+/// Input bytes between two polls inside one token.
+pub(crate) const BLOCK: usize = 16 * 1024;
+
+/// What a scan polls.
+pub(crate) trait Poll {
+    const ON: bool;
+    fn check(&self) -> Result<(), Interrupted>;
+}
+
+/// No interrupt.
+pub(crate) struct Never;
+
+impl Poll for Never {
+    const ON: bool = false;
+    #[inline(always)]
+    fn check(&self) -> Result<(), Interrupted> {
+        Ok(())
+    }
+}
+
+impl Poll for InterruptPoll<'_> {
+    const ON: bool = true;
+    fn check(&self) -> Result<(), Interrupted> {
+        InterruptPoll::check(self)
+    }
+}
+
+/// Where the block from `at` ends: on a character boundary, or at the end.
+#[inline(always)]
+pub(crate) fn block_end<P: Poll>(src: &str, at: usize) -> usize {
+    if !P::ON || src.len() - at <= BLOCK {
+        return src.len();
+    }
+    let mut end = at + BLOCK;
+    while !src.is_char_boundary(end) {
+        end += 1;
+    }
+    end
+}
+
+/// The first `c` (ASCII) at or after `from`.
+#[inline(always)]
+pub(crate) fn find<P: Poll>(
+    src: &str,
+    from: usize,
+    c: char,
+    p: &P,
+) -> Result<Option<usize>, Interrupted> {
+    let mut at = from;
+    loop {
+        let to = block_end::<P>(src, at);
+        if let Some(k) = src[at..to].find(c) {
+            return Ok(Some(at + k));
+        }
+        if to == src.len() {
+            return Ok(None);
+        }
+        p.check()?;
+        at = to;
+    }
+}
+
+/// The end of the run of `-` that `at` is in or just past.
+#[inline]
+fn dashes_end<P: Poll>(b: &[u8], mut at: usize, p: &P) -> Result<usize, Interrupted> {
+    let mut next = at.saturating_add(BLOCK);
+    while b.get(at..at + 16) == Some(&[b'-'; 16]) {
+        at += 16;
+        if P::ON && at >= next {
+            p.check()?;
+            next = at + BLOCK;
+        }
+    }
+    while b.get(at) == Some(&b'-') {
+        at += 1;
+    }
+    Ok(at)
+}
+
+/// The closer (`-->` or `--!>`) of a comment whose text starts at `from`: where
+/// the text ends and where the closer does. A run of dashes is stepped over at
+/// once: only its last two can begin a closer, and searching for `--` again at
+/// each took 15 ns a dash.
+#[inline(always)]
+pub(crate) fn comment_end<P: Poll>(
+    src: &str,
+    from: usize,
+    p: &P,
+) -> Result<Option<(usize, usize)>, Interrupted> {
+    let b = src.as_bytes();
+    let mut at = from;
+    let mut to = block_end::<P>(src, at);
+    loop {
+        let Some(k) = src[at..to].find("--") else {
+            if to == src.len() {
+                return Ok(None);
+            }
+            p.check()?;
+            // The block may have ended between two dashes.
+            at = if b[to - 1] == b'-' { to - 1 } else { to };
+            to = block_end::<P>(src, to);
+            continue;
+        };
+        let mut after = at + k + 2;
+        if b.get(after) == Some(&b'-') {
+            after = dashes_end(b, after, p)?;
+        }
+        match b.get(after) {
+            Some(b'>') => return Ok(Some((after - 2, after + 1))),
+            Some(b'!') if b.get(after + 1) == Some(&b'>') => {
+                return Ok(Some((after - 2, after + 2)))
+            }
+            _ => at = after,
+        }
+        if P::ON && at >= to {
+            p.check()?;
+            to = block_end::<P>(src, at);
+        }
+    }
+}
+
+/// The end of an unquoted attribute value: a blank or `>`.
+#[inline(always)]
+pub(crate) fn unquoted_end<P: Poll>(b: &[u8], from: usize, p: &P) -> Result<usize, Interrupted> {
+    let mut i = from;
+    loop {
+        let to = if P::ON {
+            b.len().min(i + BLOCK)
+        } else {
+            b.len()
+        };
+        while i < to && !matches!(b[i], b' ' | b'\t' | b'\n' | 0x0c | b'\r' | b'>') {
+            i += 1;
+        }
+        if i < to || to == b.len() {
+            return Ok(i);
+        }
+        p.check()?;
+    }
+}
+
+/// Raw text keeps references as written; only NUL becomes U+FFFD. Counted
+/// first, so the copy is made once at its size: growing it took twice that
+/// again at the peak.
+pub(crate) fn decode_none<'s, P: Poll>(
+    s: &'s str,
+    has_nul: bool,
+    p: &P,
+) -> Result<Cow<'s, str>, Interrupted> {
+    if !has_nul {
+        return Ok(Cow::Borrowed(s));
+    }
+    let mut nuls = 0;
+    for block in s.as_bytes().chunks(BLOCK) {
+        p.check()?;
+        nuls += block.iter().filter(|&&c| c == 0).count();
+    }
+    if nuls == 0 {
+        return Ok(Cow::Borrowed(s));
+    }
+    let mut out = String::with_capacity(s.len() + 2 * nuls);
+    let mut at = 0;
+    while at < s.len() {
+        // In blocks with an interrupt or without: the copy is what costs.
+        let to = block_end::<InterruptPoll<'_>>(s, at);
+        for (i, part) in s[at..to].split('\0').enumerate() {
+            if i > 0 {
+                out.push('\u{fffd}');
+            }
+            out.push_str(part);
+        }
+        p.check()?;
+        at = to;
+    }
+    Ok(Cow::Owned(out))
+}
+
+/// The extent of RCDATA / RAWTEXT / script data starting at `from`: up to the
+/// `<` of `</name` followed by a blank, `/` or `>` (case-insensitive), or the
+/// end of input. Script data also tracks libxml2's `<!--` escape states, in
+/// which `<script` and `</script` nest. Returns the end and whether the end
+/// tag was found.
+pub(crate) fn scan_raw<P: Poll>(
+    src: &str,
+    from: usize,
+    name: &[u8],
+    mode: u8,
+    p: &P,
+) -> Result<(usize, bool), Interrupted> {
+    let b = src.as_bytes();
+    let mut m = mode;
+    let mut i = from;
+    let mut to = block_end::<P>(src, i);
+    loop {
+        if P::ON && i >= to && to < b.len() {
+            p.check()?;
+            to = block_end::<P>(src, i);
+        }
+        // Next candidate: '<' always; '-' too in the escape states. memchr
+        // between '<'s beat a byte loop by 3.0% parse Ir on real pages (long
+        // scripts) and lost 0.2% on short synthetic ones.
+        let found = if m == DATA_SCRIPT_ESC1 || m == DATA_SCRIPT_ESC2 {
+            b[i..to].iter().position(|&c| c == b'<' || c == b'-')
+        } else {
+            src[i..to].find('<')
+        };
+        let Some(k) = found else {
+            if to == b.len() {
+                return Ok((to, false));
+            }
+            p.check()?;
+            i = to;
+            to = block_end::<P>(src, i);
+            continue;
+        };
+        i += k;
+        if b[i] == b'-' {
+            if b.get(i + 1) == Some(&b'-') && b.get(i + 2) == Some(&b'>') {
+                m = tags::DATA_SCRIPT;
+            }
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        if j < b.len() {
+            if m == tags::DATA_SCRIPT && b[j] == b'!' {
+                if b.get(j + 1) == Some(&b'-') && b.get(j + 2) == Some(&b'-') {
+                    m = DATA_SCRIPT_ESC1;
+                }
+            } else {
+                let solidus = b[j] == b'/';
+                if solidus {
+                    j += 1;
+                }
+                if solidus || m == DATA_SCRIPT_ESC1 {
+                    let mut k = 0;
+                    while j < b.len() && k < name.len() && name[k] == (b[j] | 0x20) {
+                        k += 1;
+                        j += 1;
+                    }
+                    if k == name.len() && j < b.len() {
+                        let c = b[j];
+                        if c == b'>' || c == b'/' || is_ws(c) {
+                            if m == DATA_SCRIPT_ESC1 && !solidus {
+                                m = DATA_SCRIPT_ESC2;
+                            } else if m == DATA_SCRIPT_ESC2 {
+                                m = DATA_SCRIPT_ESC1;
+                            } else {
+                                return Ok((i, true));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The search this replaced: `--` again at every dash.
+    fn by_every_dash(src: &str) -> Option<(usize, usize)> {
+        let b = src.as_bytes();
+        let mut from = 0;
+        loop {
+            let d = from + src[from..].find("--")?;
+            match b.get(d + 2) {
+                Some(b'>') => return Some((d, d + 3)),
+                Some(b'!') if b.get(d + 3) == Some(&b'>') => return Some((d, d + 4)),
+                _ => from = d + 1,
+            }
+        }
+    }
+
+    #[test]
+    fn a_comment_ends_where_it_did() {
+        // Every string of up to seven of these, then runs around the 16-byte
+        // step.
+        for len in 0..=7u32 {
+            for n in 0..4usize.pow(len) {
+                let s: String = (0..len)
+                    .map(|i| ['-', '!', '>', 'a'][n / 4usize.pow(i) % 4])
+                    .collect();
+                let got = comment_end(&s, 0, &Never).unwrap();
+                assert_eq!(got, by_every_dash(&s), "{s:?}");
+            }
+        }
+        for dashes in 0..40 {
+            for tail in ["", ">", "!>", "!", "a-->", "!-->", "- ->"] {
+                let s = format!("a{}{tail}", "-".repeat(dashes));
+                let got = comment_end(&s, 0, &Never).unwrap();
+                assert_eq!(got, by_every_dash(&s), "{s:?}");
+            }
+        }
+    }
+}

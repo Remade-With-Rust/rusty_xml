@@ -10,6 +10,9 @@
 //! binary search. Escaped so this file stays ASCII: an application source file
 //! that survives a Windows-1252 round trip cannot mojibake its own tables.
 
+use crate::html_scan::{find as find_char, Never, Poll, BLOCK};
+use rusty_xml_tree::Interrupted;
+
 /// (name without `&` and `;`, replacement text)
 pub static HTML5_ENTITIES: &[(&str, &str)] = &[
     ("AElig", "\u{c6}"),
@@ -2186,7 +2189,7 @@ fn find(
 /// Expand character references in HTML text, by libxml2's rules for text
 /// content (see [`decode_html`]). Borrows when there is nothing to expand.
 pub fn decode_html_text(s: &str) -> std::borrow::Cow<'_, str> {
-    decode_html(s, false, Nul::Keep)
+    decode_html(s, false, Nul::Keep, &Never).unwrap_or(std::borrow::Cow::Borrowed(s))
 }
 
 /// The names HTML lets you write without the `;`: the WHATWG table's
@@ -2302,6 +2305,9 @@ static LEGACY: &[(&str, &str)] = &[
     ("yuml", "\u{ff}"),
 ];
 
+/// Longest name in [`HTML5_ENTITIES`], `CounterClockwiseContourIntegral`.
+const NAME_MAX: usize = 31;
+
 /// Longest legacy name is six bytes (`frac12`, `middot`, ...).
 const LEGACY_MAX: usize = 6;
 
@@ -2384,7 +2390,13 @@ fn expand(s: &str, at: usize, attr: bool) -> Option<(Repl, usize)> {
     if r.len() < 2 || !r[0].is_ascii_alphabetic() {
         return None;
     }
-    let n = r.iter().take_while(|c| c.is_ascii_alphanumeric()).count();
+    // No name is as long as the bound, so a longer run is no name however it
+    // ends, and is not read to its end (#117).
+    let near = &r[..r.len().min(NAME_MAX + 1)];
+    let n = near
+        .iter()
+        .take_while(|c| c.is_ascii_alphanumeric())
+        .count();
     let name = &s[at + 1..at + 1 + n];
     if r.get(n) == Some(&b';') {
         if let Some(v) = html_entity(name) {
@@ -2418,18 +2430,31 @@ fn expand(s: &str, at: usize, attr: bool) -> Option<(Repl, usize)> {
 /// pages): a byte loop -0.4% / +0.6%, memchr-only +1.5% / +0.03%, against
 /// this 16-byte probe then memchr. Forcing `expand` out of line changed nothing
 /// to the instruction: LLVM already keeps it out.
-pub(crate) fn decode_html(s: &str, attr: bool, nul: Nul) -> std::borrow::Cow<'_, str> {
+///
+/// `p` is polled every [`BLOCK`] bytes of a long run (#117); `Err` once it has
+/// fired.
+pub(crate) fn decode_html<'s, P: Poll>(
+    s: &'s str,
+    attr: bool,
+    nul: Nul,
+    p: &P,
+) -> Result<std::borrow::Cow<'s, str>, Interrupted> {
     let b = s.as_bytes();
     let has_nul = nul != Nul::Keep && b.contains(&0);
     if !has_nul {
         // The first search doubles as the "anything to do?" test, so the
         // prefix is scanned once, not twice.
-        let Some(first) = s.find('&') else {
-            return std::borrow::Cow::Borrowed(s);
+        let Some(first) = find_char(s, 0, '&', p)? else {
+            return Ok(std::borrow::Cow::Borrowed(s));
         };
         let mut out = String::with_capacity(s.len());
         let (mut i, mut last) = (first, 0usize);
+        let mut next = BLOCK;
         loop {
+            if P::ON && i >= next {
+                p.check()?;
+                next = i + BLOCK;
+            }
             if let Some((rep, used)) = expand(s, i, attr) {
                 out.push_str(&s[last..i]);
                 match rep {
@@ -2458,19 +2483,24 @@ pub(crate) fn decode_html(s: &str, attr: bool, nul: Nul) -> std::borrow::Cow<'_,
             while !s.is_char_boundary(i) {
                 i += 1;
             }
-            match s[i..].find('&') {
-                Some(k) => i += k,
+            match find_char(s, i, '&', p)? {
+                Some(k) => i = k,
                 None => break,
             }
         }
         out.push_str(&s[last..]);
-        return std::borrow::Cow::Owned(out);
+        return Ok(std::borrow::Cow::Owned(out));
     }
     // A NUL to strip or replace: visit every byte (rare: the parser only asks
     // for this when the input has a NUL somewhere).
     let mut out = String::with_capacity(s.len());
     let (mut i, mut last) = (0usize, 0usize);
+    let mut next = BLOCK;
     while i < b.len() {
+        if P::ON && i >= next {
+            p.check()?;
+            next = i + BLOCK;
+        }
         match b[i] {
             b'&' => {
                 if let Some((rep, used)) = expand(s, i, attr) {
@@ -2498,7 +2528,7 @@ pub(crate) fn decode_html(s: &str, attr: bool, nul: Nul) -> std::borrow::Cow<'_,
         i += 1;
     }
     out.push_str(&s[last..]);
-    std::borrow::Cow::Owned(out)
+    Ok(std::borrow::Cow::Owned(out))
 }
 
 #[cfg(test)]
@@ -2520,6 +2550,7 @@ mod legacy_tests {
     #[test]
     fn every_name_is_found_and_its_neighbours_are_not() {
         for (n, v) in HTML5_ENTITIES {
+            assert!(n.len() <= NAME_MAX);
             assert_eq!(html_entity(n), Some(*v), "{n}");
             let longer = format!("{n}\u{e9}");
             assert_eq!(html_entity(&longer), None);
@@ -2533,33 +2564,45 @@ mod legacy_tests {
     fn libxml2_reference_rules() {
         // Issue #12 case 3.
         assert_eq!(
-            decode_html("?a=1&copy=2&lang=en&amp=3", true, Nul::Replace),
+            decode_html("?a=1&copy=2&lang=en&amp=3", true, Nul::Replace, &Never).unwrap(),
             "?a=1&copy=2&lang=en&amp=3"
         );
         assert_eq!(
-            decode_html("&lang x &copy y", false, Nul::Strip),
+            decode_html("&lang x &copy y", false, Nul::Strip, &Never).unwrap(),
             "&lang x \u{a9} y"
         );
         assert_eq!(
-            decode_html("&copyright &notin; &notit;", false, Nul::Strip),
+            decode_html("&copyright &notin; &notit;", false, Nul::Strip, &Never).unwrap(),
             "\u{a9}right \u{2209} \u{ac}it;"
         );
         assert_eq!(
-            decode_html("a&copy b&copyx", true, Nul::Replace),
+            decode_html("a&copy b&copyx", true, Nul::Replace, &Never).unwrap(),
             "a\u{a9} b&copyx"
         );
         assert_eq!(
-            decode_html("&#128;&#0;&#x110000;&#xD800;&#65 &#x41x", false, Nul::Strip),
+            decode_html(
+                "&#128;&#0;&#x110000;&#xD800;&#65 &#x41x",
+                false,
+                Nul::Strip,
+                &Never
+            )
+            .unwrap(),
             "\u{20ac}\u{fffd}\u{fffd}\u{fffd}A Ax"
         );
         assert_eq!(
-            decode_html("&#99999999999999999999;", false, Nul::Strip),
+            decode_html("&#99999999999999999999;", false, Nul::Strip, &Never).unwrap(),
             "\u{fffd}"
         );
-        assert_eq!(decode_html("a\0b", false, Nul::Strip), "ab");
-        assert_eq!(decode_html("a\0b", true, Nul::Replace), "a\u{fffd}b");
         assert_eq!(
-            decode_html("AT&T &#x; &#", false, Nul::Strip),
+            decode_html("a\0b", false, Nul::Strip, &Never).unwrap(),
+            "ab"
+        );
+        assert_eq!(
+            decode_html("a\0b", true, Nul::Replace, &Never).unwrap(),
+            "a\u{fffd}b"
+        );
+        assert_eq!(
+            decode_html("AT&T &#x; &#", false, Nul::Strip, &Never).unwrap(),
             "AT&T &#x; &#"
         );
     }

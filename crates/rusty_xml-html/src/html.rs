@@ -1175,6 +1175,13 @@ impl<'a, S: Sink> Parser<'a, S> {
                 return;
             }
         }
+        // A decoded run reserves its raw length; give that back where the tree keeps it.
+        let mut s = s;
+        if let Cow::Owned(o) = &mut s {
+            if o.capacity() >= 64 && o.len() <= o.capacity() / 2 {
+                o.shrink_to_fit();
+            }
+        }
         let n = self.doc.alloc(kind, String::new());
         self.doc.node_mut(n).content = rusty_xml_tree::CompactString::from(s);
         self.doc.xml_add_child(top.node, n);

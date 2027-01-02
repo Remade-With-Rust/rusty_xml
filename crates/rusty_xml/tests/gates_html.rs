@@ -430,3 +430,52 @@ fn html_input_encoding_is_decided_as_libxml2_decides_it() {
         );
     }
 }
+
+/// `&lt;` `&gt;` `&quot;` are matched before the entity table: with and without
+/// `;`, and near misses, they decode as the table does.
+#[test]
+fn html_common_references_skip_the_table_without_changing_the_text() {
+    for (input, expected) in [
+        ("&lt;&gt;&quot;", "<>\""),
+        ("&lt&gt&quot", "<>\""),
+        ("&ltx;&gtx;&quotx;", "<x;>x;\"x;"),
+        ("&l;&g;&quo;", "&l;&g;&quo;"),
+        ("&LT;&Lt;", "<\u{226a}"),
+    ] {
+        assert_eq!(rusty_xml::decode_html_text(input), expected, "{input}");
+    }
+}
+
+/// The decoder reserves the raw length of a run; the tree must not keep it. A
+/// later run joined to the shrunk node keeps all its text.
+#[test]
+fn html_a_text_node_of_references_keeps_no_raw_length() {
+    for unit in ["&amp;", "&lt;", "&gt;", "&quot;", "&nbsp;", "&lt;\0"] {
+        let html = format!("<p>{}</p>", unit.repeat(1000));
+        let doc = rusty_xml::html_read_memory(html.as_bytes(), None, None, 0).unwrap();
+        let text = last_node(&doc);
+        let content = &doc.node(text).content;
+        assert!(
+            content.capacity() <= content.len() * 2,
+            "{unit:?}: {} held for {}",
+            content.capacity(),
+            content.len()
+        );
+    }
+
+    let html = format!("<p>{}</x>{}</p>", "&lt;".repeat(100), "&gt;".repeat(100));
+    let doc = rusty_xml::html_read_memory(html.as_bytes(), None, None, 0).unwrap();
+    assert_eq!(
+        doc.content(last_node(&doc)),
+        format!("{}{}", "<".repeat(100), ">".repeat(100))
+    );
+}
+
+/// The deepest last child: the text node of a one-paragraph document.
+fn last_node(doc: &rusty_xml::XmlDoc) -> rusty_xml::NodeId {
+    let mut id = doc.xml_doc_get_root_element().unwrap();
+    while let Some(child) = doc.children(id).last() {
+        id = child;
+    }
+    id
+}

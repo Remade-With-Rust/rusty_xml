@@ -2391,6 +2391,12 @@ fn expand(s: &str, at: usize, attr: bool) -> Option<(Repl, usize)> {
     if r.starts_with(b"amp;") {
         return Some((Repl::Char('&'), 5));
     }
+    match r {
+        [b'l', b't', b';', ..] => return Some((Repl::Char('<'), 4)),
+        [b'g', b't', b';', ..] => return Some((Repl::Char('>'), 4)),
+        [b'q', b'u', b'o', b't', b';', ..] => return Some((Repl::Char('"'), 6)),
+        _ => {}
+    }
     if r.len() < 2 || !r[0].is_ascii_alphabetic() {
         return None;
     }
